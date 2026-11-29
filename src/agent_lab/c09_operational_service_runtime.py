@@ -390,7 +390,11 @@ class LocalKernelIdentityServiceClient(KernelIdentityServiceClient):
         from agent_lab.identity_local_profile import issue,accept_response
         request=issue(self._kernel,deployment_id=self._deployment,operation=operation,message_type=message_type,payload=payload,signing_key=self._signer,key_id=self._key_id,recovery=recovery,**kwargs)
         with self._kernel.atomic_execution():
-            self._kernel._identity_continuity_context(manifest_id=kwargs['manifest_id'],task_id=kwargs['task_id'],run_id=kwargs['run_id'],case_id=kwargs['case_id'],tax_year=kwargs['tax_year'],operation=operation)
+            if recovery and message_type in {'GET_TRANSACTION','ABORT_PREPARED','FINALIZE_MUTATION'}:
+                self._kernel._verify_identity_protocol_state()
+                if self._kernel.kill_switch_state()!='RUNNING':raise ServiceHostError('B2 recovery halted')
+            else:
+                self._kernel._identity_continuity_context(manifest_id=kwargs['manifest_id'],task_id=kwargs['task_id'],run_id=kwargs['run_id'],case_id=kwargs['case_id'],tax_year=kwargs['tax_year'],operation=operation)
             with self._authority_factory() as owner:
                 from agent_lab.identity_persistence import IdentityPersistence
                 if not isinstance(owner,IdentityPersistence) or owner._path!=(self._kernel.database_path.parent/'identity.sqlite').resolve():raise ServiceHostError('canonical B2 Identity authority required')
@@ -416,20 +420,17 @@ class LocalKernelIdentityServiceClient(KernelIdentityServiceClient):
             expected={**args,'domain_operation':args['operation'],'tax_year':str(args['tax_year']),'payload':intent['payload']}
             expected.pop('operation')
             if any(old[k]!=v for k,v in expected.items()):raise ServiceHostError('B2 recovery substitution')
-            if tx.get('final_response',{}).get('outcome')=='COMMITTED_FINAL':
-                self._kernel._identity_continuity_context(manifest_id=args['manifest_id'],task_id=args['task_id'],run_id=args['run_id'],case_id=args['case_id'],tax_year=args['tax_year'],operation=args['operation'])
-                return tx['final_response']
             with self._authority_factory() as owner:
                 from agent_lab.identity_atomic_mutation import load
                 exists=load(owner,'TX:'+args['transaction_id']) is not None
-            reply=(self._local(**args,message_type='GET_TRANSACTION',payload=dict(original_request_digest=old['request_digest'])) if exists else
+            reply=(self._local(**args,message_type='GET_TRANSACTION',payload=dict(original_request_digest=old['request_digest']),recovery=recovery) if exists else
                    self._local(**args,message_type='PREPARE_MUTATION',payload=intent['payload'],recovery=True))
             if reply['outcome']=='COMMITTED_FINAL':return reply
         else:
             reply=self._local(**args,message_type='PREPARE_MUTATION',payload=intent['payload'])
         if reply['outcome']=='PREPARED':reply=self._local(**args,message_type='COMMIT_MUTATION',payload=intent['payload'])
         if reply['outcome']!='LOCAL_COMMITTED':raise ServiceHostError('B2 mutation not resumable')
-        return self._local(**args,message_type='FINALIZE_MUTATION',payload=dict(local_receipt_digest=H(reply['receipt'])))
+        return self._local(**args,message_type='FINALIZE_MUTATION',payload=dict(local_receipt_digest=H(reply['receipt'])),recovery=recovery)
 
 
 class KernelServiceRuntime:

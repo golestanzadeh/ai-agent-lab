@@ -156,3 +156,45 @@ def test_b2_audit_deletion_detected(tmp_path):
     with sqlite3.connect(tmp_path/'identity.sqlite') as db:
         db.execute('DELETE FROM identity_mutation_record')
     with pytest.raises(ValueError):store_at(tmp_path/'identity.sqlite')
+
+
+def test_b2_committed_recovery_after_expiry_and_owner_revocation(tmp_path):
+    from unittest.mock import patch
+    from datetime import timedelta
+    from agent_lab import owner_identity_broker as broker
+    k,o,args,p=setup(tmp_path)
+    try:
+        prepare,_=send(k,o,args,'PREPARE_MUTATION',p)
+        commit=issue(k,**args,message_type='COMMIT_MUTATION',payload=p)
+        o.execute_local_identity(commit,allowed_case_ids=frozenset({'C1'}))
+        with k.atomic_execution():
+            owner=broker._load(k,'B2-TEST');owner['revoked']=True;broker._save(k,'B2-TEST',owner)
+        o.close();k.close();o=store_at(tmp_path/'identity.sqlite');k=OrchestratorKernel(tmp_path/'kernel.sqlite',CONTRACT_ROOT.parent/'v2')
+        later=datetime.now(timezone.utc)+timedelta(days=30)
+        with patch('agent_lab.orchestrator_kernel._utc_now',return_value=later):
+            for substitute in ({'case_id':'C2'},{'tax_year':2024},{'run_id':'OTHER'},{'operation':'BIND_PARTY'},{'transaction_id':'tx:v1:'+str(uuid4())},{'authorization_references':['sha256:'+'9'*64]}):
+                with pytest.raises(PermissionDenied):issue(k,**{**args,**substitute},message_type='GET_TRANSACTION',payload=dict(original_request_digest=prepare['request_digest']),recovery=True)
+            with pytest.raises(PermissionDenied):issue(k,**args,message_type='GET_TRANSACTION',payload=dict(original_request_digest='sha256:'+'9'*64),recovery=True)
+            req=issue(k,**args,message_type='GET_TRANSACTION',payload=dict(original_request_digest=prepare['request_digest']),recovery=True)
+            reply=accept_response(k,req,o.execute_local_identity(req,allowed_case_ids=frozenset({'C1'})))
+            assert reply['outcome']=='LOCAL_COMMITTED'
+            req=issue(k,**args,message_type='FINALIZE_MUTATION',payload=dict(local_receipt_digest=H(reply['receipt'])),recovery=True)
+            assert accept_response(k,req,o.execute_local_identity(req,allowed_case_ids=frozenset({'C1'})))['outcome']=='COMMITTED_FINAL'
+            with pytest.raises(PermissionError):issue(k,**args,message_type='COMMIT_MUTATION',payload=p,recovery=True)
+        assert o._logical_row()['epoch']==1
+    finally:o.close();k.close()
+
+
+def test_b2_expired_prepared_can_abort_but_not_commit(tmp_path):
+    from unittest.mock import patch
+    from datetime import timedelta
+    k,o,args,p=setup(tmp_path)
+    try:
+        prepare,_=send(k,o,args,'PREPARE_MUTATION',p)
+        with patch('agent_lab.orchestrator_kernel._utc_now',return_value=datetime.now(timezone.utc)+timedelta(days=30)):
+            with pytest.raises(PermissionDenied):issue(k,**args,message_type='COMMIT_MUTATION',payload=p,recovery=True)
+            req=issue(k,**args,message_type='ABORT_PREPARED',payload=dict(original_request_digest=prepare['request_digest']),recovery=True)
+            reply=accept_response(k,req,o.execute_local_identity(req,allowed_case_ids=frozenset({'C1'})))
+            assert reply['outcome']=='ABORTED' and o._load_identity('P2') is None
+            with pytest.raises(PermissionDenied):issue(k,**{**args,'operation':'READ_FAMILY','transaction_id':'tx:v1:'+str(uuid4())},message_type='READ_IDENTITY_STATE',payload=dict(subject_id='',as_of_date='2025-12-31'),recovery=True)
+    finally:o.close();k.close()

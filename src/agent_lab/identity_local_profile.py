@@ -140,6 +140,7 @@ def validate(request,public_key,key_id,now):
             for k in ('identity_record_ref','expected_record_digest','prior_binding_ref','replacement_binding_ref','fact_envelope_ref','owner_input_digest','relationship_ref'):
                 if k in payload:digest(payload[k])
     proof=request['kernel_proof'];exact(proof,PROOF)
+    if proof['authorization_state_version']=='B2_RECOVERY/1' and stage not in {'GET_TRANSACTION','ABORT_PREPARED','FINALIZE_MUTATION'}:raise PermissionError('B2 recovery cannot authorize new work')
     if proof['key_id']!=key_id or proof['algorithm']!='ECDSA-P256-SHA256' or proof['proof_version']!='B2/1':raise PermissionError('B2 proof pin')
     projection=proof['kernel_projection']
     exact(projection,{'profile','store_id','binding_digest','stage_content_digest','prior_epoch','prior_head','kernel_pending_head','projected_epoch','projected_head'})
@@ -202,16 +203,37 @@ def issue(kernel,*,deployment_id,manifest_id,task_id,run_id,case_id,tax_year,ope
         enrolled=owner_broker._load(kernel,deployment_id)
         if (enrolled['owner_id'],enrolled['store_id'])!=(state['artifact']['owner_id'],state['store_id']):raise PermissionDenied('B2 enrolled Owner/store mismatch')
         if message_type in {'READ_IDENTITY_STATE','PREPARE_MUTATION','COMMIT_MUTATION'}:owner_broker._credential(enrolled)
-        manifest=kernel._identity_continuity_context(manifest_id=manifest_id,task_id=task_id,run_id=run_id,case_id=case_id,tax_year=tax_year,operation=operation)
-        grant=json.loads(manifest['payload_json']);capability=OPERATION_CAPABILITIES.get(operation)
-        if not capability or not kernel.permission_decision(manifest_id,capability,case_id=case_id,tax_year=tax_year,run_id=run_id).allowed:raise PermissionDenied('B2 capability denied')
-        if len(authorization_references)!=1 or authorization_references[0] not in grant['inputs']:raise PermissionDenied('B2 authorization input denied')
+        tx=state.get('mutations',{}).get(transaction_id)
+        control_recovery=recovery and message_type in {'GET_TRANSACTION','ABORT_PREPARED','FINALIZE_MUTATION'}
+        if kernel.kill_switch_state()!='RUNNING':raise PermissionDenied('B2 recovery Kill Switch denied')
+        from agent_lab.option_b_family_binding import public_ref
+        if public_ref(signing_key)!=state['artifact']['kernel_key_ref'] or key_id!=state['artifact']['key_id']:raise PermissionDenied('B2 issuance signer pin')
+        capability=OPERATION_CAPABILITIES.get(operation)
+        if control_recovery:
+            if tx is None:raise PermissionDenied('B2 existing recovery transaction required')
+            prior=tx['prepare_request']
+            expected=dict(case_id=case_id,tax_year=str(tax_year),run_id=run_id,task_id=task_id,manifest_id=manifest_id,domain_operation=operation,authorization_references=authorization_references)
+            if any(prior[k]!=v for k,v in expected.items()):raise PermissionDenied('B2 exact original recovery scope required')
+            if prior['contract']!=CONTRACT or prior['deployment_id']!=deployment_id or capability!=prior['capability']:raise PermissionDenied('B2 recovery profile/capability mismatch')
+            if message_type in {'GET_TRANSACTION','ABORT_PREPARED'} and payload!={'original_request_digest':prior['request_digest']}:raise PermissionDenied('B2 recovery original digest mismatch')
+            if message_type=='FINALIZE_MUTATION':
+                committed=tx.get('commit_response')
+                if committed is None or payload!={'local_receipt_digest':H(committed['receipt'])}:raise PermissionDenied('B2 durable local commit receipt required')
+            if tx.get('recovery_attempts',0)>=8:raise PermissionDenied('B2 bounded recovery budget exhausted; Owner reconciliation required')
+            tx['recovery_attempts']=tx.get('recovery_attempts',0)+1
+            kernel._append_event('B2_RECOVERY_BUDGET_CONSUMED','IDENTITY_TRANSACTION',transaction_id,'AGENT_FACTORY_KERNEL',dict(attempt=tx['recovery_attempts'],limit=8,stage=message_type,prepare_digest=prior['request_digest']))
+            grant={k:prior[k] for k in ('actor_instance_id','role_id')}
+        else:
+            manifest=kernel._identity_continuity_context(manifest_id=manifest_id,task_id=task_id,run_id=run_id,case_id=case_id,tax_year=tax_year,operation=operation)
+            grant=json.loads(manifest['payload_json'])
+            if not capability or not kernel.permission_decision(manifest_id,capability,case_id=case_id,tax_year=tax_year,run_id=run_id).allowed:raise PermissionDenied('B2 capability denied')
+            if len(authorization_references)!=1 or authorization_references[0] not in grant['inputs']:raise PermissionDenied('B2 authorization input denied')
         if message_type in {'PREPARE_MUTATION','COMMIT_MUTATION'}:
             from agent_lab.owner_identity_broker import revalidate_mutation_approval
             revalidate_mutation_approval(kernel,deployment_id=deployment_id,reference=authorization_references[0],
                 request_scope=dict(case_id=case_id,tax_year=str(tax_year),run_id=run_id,task_id=task_id,manifest_id=manifest_id,operation=operation),now=datetime.now(timezone.utc))
         tx=state.get('mutations',{}).get(transaction_id)
-        if state.get('active_transaction') not in {None,transaction_id}:raise PermissionDenied('B2 pending transaction requires recovery')
+        if state.get('active_transaction') not in {None,transaction_id} and not (control_recovery and message_type=='GET_TRANSACTION'):raise PermissionDenied('B2 pending transaction requires recovery')
         if message_type=='PREPARE_MUTATION' and tx is not None:
             if not recovery or 'prepare_response' in tx or tx['prepare_request']['payload']!=payload:raise PermissionDenied('B2 explicit recovery required')
         if message_type not in {'PREPARE_MUTATION','READ_IDENTITY_STATE'} and tx is None:raise PermissionDenied('B2 unknown transaction')
@@ -230,7 +252,8 @@ def issue(kernel,*,deployment_id,manifest_id,task_id,run_id,case_id,tax_year,ope
                 projection.update(prior_epoch=prior['expected_epoch'],prior_head=prior['expected_head'])
                 request['kernel_proof']['pending_row_digest']=H(projection)
                 if payload!=prior['payload']:raise PermissionDenied('B2 payload substitution')
-        if not kernel.consume_budget(manifest_id,tool_calls=1).allowed:raise PermissionDenied('B2 budget exhausted')
+        if not control_recovery and not kernel.consume_budget(manifest_id,tool_calls=1).allowed:raise PermissionDenied('B2 budget exhausted')
+        if control_recovery:request['kernel_proof']['authorization_state_version']='B2_RECOVERY/1'
         signed=sign_kernel_proof(request,signing_key);validate(signed,signing_key.public_key(),key_id,now)
         if message_type=='PREPARE_MUTATION':
             prior=tx.get('prepare_attempts',[])+[tx['prepare_request']['request_digest']] if tx is not None else []
@@ -261,7 +284,7 @@ def accept_response(kernel,request,reply):
                 state.update(logical_epoch=receipt['epoch'],logical_head=receipt['head'])
             tx['commit_response']=reply
         if reply['outcome'] in {'COMMITTED_FINAL','ABORTED'}:
-            state['active_transaction']=None
+            if state.get('active_transaction') in {None,request['transaction_id']}:state['active_transaction']=None
             if tx is not None:tx['final_response']=reply
         issued.update(status='COMPLETED',response=reply)
         kernel._store_identity_payload('identity_kernel_request','nonce',request['kernel_proof']['nonce'],issued)
