@@ -18,6 +18,10 @@ from agent_lab.c09_service_host import ServiceHostError
 class FamilyUnavailable(PermissionError):
     pass
 
+class FamilyRelationshipInputError(FamilyUnavailable):
+    """Non-sensitive pre-authorization validation failure."""
+    pass
+
 
 class FamilyReadPending(FamilyUnavailable):
     def __init__(self, transaction_id):
@@ -164,7 +168,9 @@ class FamilyIdentityGateway:
 
     def _complete(self,record,*,recovery):
         for intent in record["workflow"]["intents"]:
-            try:self._client.complete_mutation(intent,recovery=recovery)
+            try:
+                response=self._client.complete_mutation(intent,recovery=recovery)
+                if response.get('outcome')=='ABORTED':return dict(status='ABORTED',workflow_id=record['workflow_id'])
             except Exception:
                 raise FamilyMutationPending(record["workflow_id"],intent["transaction_id"]) from None
         return dict(status="COMMITTED_FINAL",workflow_id=record["workflow_id"])

@@ -17,6 +17,7 @@ from agent_lab.ipc_wire_primitives import canonical_sha256 as H
 CONTRACT='oi0002.kernel-identity-local/2.0'
 PROFILE='B2_LOCAL_ONLY_V1'
 APPROVAL='OWNER_APPROVED_B2_20261124'
+ABSENT_ABORT='B2_ABSENT_RELATIONSHIP_PREPARE_ABORT/1'
 STAGES={'READ_IDENTITY_STATE','PREPARE_MUTATION','COMMIT_MUTATION','GET_TRANSACTION','ABORT_PREPARED','FINALIZE_MUTATION'}
 RELATIONSHIPS={'BIND_RELATIONSHIP':'case_party_bind','CORRECT_RELATIONSHIP':'identity_update','PRIMARY_ASSOCIATION':'case_party_bind'}
 REL_PAYLOAD={'request_id','subject_id','relationship_ref','evidence_refs','owner_input_digest'}
@@ -231,6 +232,15 @@ def validate_stored(tx):
     if tx.get('profile')!=PROFILE:raise ValueError('B2 transaction profile')
     request=tx['prepare_request']
     if tx['transaction_id']!=request['transaction_id'] or tx['state'] not in {'PREPARED','LOCAL_COMMITTED','LOCAL_FINAL','ABORTED','LOCAL_READ'}:raise ValueError('B2 transaction state')
+    if 'termination' in tx:
+        termination=tx['termination']
+        if (set(tx)!={'profile','transaction_id','scope','prepare_request','state','termination','response'} or
+            set(termination)!={'contract','original_request_digest','abort_request'} or
+            termination['contract']!=ABSENT_ABORT or tx['state']!='ABORTED' or
+            request['domain_operation']!='BIND_RELATIONSHIP' or request['message_type']!='PREPARE_MUTATION' or
+            termination['original_request_digest']!=request['request_digest'] or
+            termination['abort_request']['payload']!={'original_request_digest':request['request_digest']}):
+            raise ValueError('B2 absent-prepare tombstone corruption')
     if 'receipt' in tx and tx['receipt_digest']!=H(tx['receipt']):raise ValueError('B2 receipt corruption')
     if 'response' in tx:
         reply=tx['response']
@@ -257,7 +267,7 @@ def validate_reply(reply,request):
 
 
 def issue(kernel,*,deployment_id,manifest_id,task_id,run_id,case_id,tax_year,operation,
-          payload,authorization_references,transaction_id,message_type,signing_key,key_id,recovery=False):
+          payload,authorization_references,transaction_id,message_type,signing_key,key_id,recovery=False,absent_prepare_abort=False):
     """Kernel-owned local issuance; no caller-created grant or unjournaled proof."""
     import secrets
     from agent_lab.identity_logical_continuity import sign_kernel_proof
@@ -272,6 +282,10 @@ def issue(kernel,*,deployment_id,manifest_id,task_id,run_id,case_id,tax_year,ope
         if (enrolled['owner_id'],enrolled['store_id'])!=(state['artifact']['owner_id'],state['store_id']):raise PermissionDenied('B2 enrolled Owner/store mismatch')
         if message_type in {'READ_IDENTITY_STATE','PREPARE_MUTATION','COMMIT_MUTATION'}:owner_broker._credential(enrolled)
         tx=state.get('mutations',{}).get(transaction_id)
+        if absent_prepare_abort and (not recovery or message_type!='ABORT_PREPARED' or operation!='BIND_RELATIONSHIP' or tx is None or 'prepare_response' in tx or 'commit_response' in tx):
+            raise PermissionDenied('B2 absent-prepare recovery changed')
+        if tx and tx.get('final_response',{}).get('outcome')=='ABORTED' and message_type not in {'GET_TRANSACTION','ABORT_PREPARED'}:
+            raise PermissionDenied('B2 terminal aborted transaction')
         control_recovery=recovery and message_type in {'GET_TRANSACTION','ABORT_PREPARED','FINALIZE_MUTATION'}
         if kernel.kill_switch_state()!='RUNNING':raise PermissionDenied('B2 recovery Kill Switch denied')
         from agent_lab.option_b_family_binding import public_ref
@@ -342,6 +356,11 @@ def accept_response(kernel,request,reply):
         state=kernel._identity_payload('identity_kernel_state','deployment_id',request['deployment_id'])
         if state.get('profile')!=PROFILE:raise PermissionError('B2 profile downgrade')
         tx=state.get('mutations',{}).get(request['transaction_id'])
+        if reply['outcome']=='ABORTED' and tx is not None and 'prepare_response' not in tx:
+            if ('commit_response' in tx or state.get('active_transaction') not in {None,request['transaction_id']} or
+                request['message_type'] not in {'ABORT_PREPARED','GET_TRANSACTION'}):
+                raise ValueError('B2 absent-prepare terminal scope conflict')
+            tx['terminal_reason']=ABSENT_ABORT
         if request['message_type']=='PREPARE_MUTATION':tx['prepare_response']=reply
         if reply['outcome'] in {'LOCAL_COMMITTED','COMMITTED_FINAL'}:
             receipt=reply['receipt']
@@ -361,7 +380,7 @@ def accept_response(kernel,request,reply):
         return reply
 
 
-def execute(owner,request,*,allowed_case_ids,now=None):
+def execute(owner,request,*,allowed_case_ids,now=None,original_prepare=None):
     """Existing serialized Identity entry calls this profile, never a UI writer."""
     from agent_lab.identity_atomic_mutation import load,save,scope,stable,preview,stage_anchor,material_identity
     from agent_lab.identity_mutation_source import resolve
@@ -390,6 +409,7 @@ def execute(owner,request,*,allowed_case_ids,now=None):
         nonce='NONCE:'+request['kernel_proof']['nonce']
         if load(owner,nonce) is not None:raise PermissionError('B2 nonce replay')
         local=owner._logical_row();tx=load(owner,'TX:'+request['transaction_id'])
+        if original_prepare is not None and tx is not None and 'termination' not in tx:raise PermissionError('B2 Identity PREPARE exists; absent recovery denied')
         if tx is not None and (tx.get('profile')!=PROFILE or tx['scope']!=scope(request)):raise PermissionError('B2 transaction substitution')
         if stage in {'READ_IDENTITY_STATE','PREPARE_MUTATION','COMMIT_MUTATION'} and (tx is None or tx['state']=='PREPARED'):
             if (str(local['epoch']),local['head'])!=(request['expected_epoch'],request['expected_head']):raise PermissionError('B2 stale predecessor')
@@ -424,6 +444,29 @@ def execute(owner,request,*,allowed_case_ids,now=None):
                 tx['prior_relationship']=dict(row)
             save(owner,auth,dict(transaction_id=request['transaction_id'],state='RESERVED'))
             save(owner,'AUTHREF:'+request['authorization_references'][0],dict(transaction_id=request['transaction_id'],authorization_event_id=bundle.authorization_event_id))
+        elif stage=='ABORT_PREPARED' and tx is None:
+            original=original_prepare
+            if type(original) is not dict:raise PermissionError('B2 signed original PREPARE required')
+            validate(original,owner._continuity_keys.kernel_public_key,owner._continuity_keys.kernel_key_id,
+                datetime.fromisoformat(original['kernel_proof']['issued_at'].replace('Z','+00:00')))
+            fields=('contract','deployment_id','transaction_id','case_id','tax_year','run_id','task_id','manifest_id','domain_operation','capability','actor_instance_id','role_id','authorization_references')
+            if (original['message_type']!='PREPARE_MUTATION' or original['domain_operation']!='BIND_RELATIONSHIP' or
+                request['kernel_proof']['authorization_state_version']!='B2_RECOVERY/1' or
+                any(original[k]!=request[k] for k in fields) or
+                request['payload']!={'original_request_digest':original['request_digest']} or
+                request['prepared_request_digest']!=original['request_digest'] or
+                (str(local['epoch']),local['head'])!=(original['expected_epoch'],original['expected_head'])):
+                raise PermissionError('B2 exact absent-prepare termination required')
+            subject=original['payload']['subject_id']
+            if not subject.startswith('RELATIONSHIP:'):raise PermissionError('B2 exact relationship object required')
+            relation=subject.removeprefix('RELATIONSHIP:')
+            if (owner._db.execute('SELECT 1 FROM subject_relationship WHERE relationship_id=?',(relation,)).fetchone() or
+                owner._db.execute('SELECT 1 FROM relationship_fact_binding WHERE relationship_id=?',(relation,)).fetchone() or
+                load(owner,'AUTHREF:'+original['authorization_references'][0]) is not None):
+                raise PermissionError('B2 domain or authorization effect already exists')
+            tx=dict(profile=PROFILE,transaction_id=request['transaction_id'],scope=scope(original),prepare_request=deepcopy(original),state='ABORTED',
+                termination=dict(contract=ABSENT_ABORT,original_request_digest=original['request_digest'],abort_request=deepcopy(request)))
+            save(owner,'AUTHREF:'+original['authorization_references'][0],dict(transaction_id=request['transaction_id'],authorization_event_id=None))
         elif tx is None:raise PermissionError('B2 unknown transaction')
         elif stage=='COMMIT_MUTATION':
             if stable(request)!=tx['stable_digest'] or request['prepared_request_digest']!=tx['prepare_request']['request_digest']:raise PermissionError('B2 prepared substitution')
@@ -442,8 +485,11 @@ def execute(owner,request,*,allowed_case_ids,now=None):
                     tx['relationship_transition']=dict(prior_digest=tx['prior_relationship']['digest'],next_digest=row['digest'],revision=row['revision'])
             elif tx['state'] not in {'LOCAL_COMMITTED','LOCAL_FINAL'}:raise PermissionError('B2 aborted commit')
         elif stage=='ABORT_PREPARED':
-            if tx['state']!='PREPARED':raise PermissionError('B2 only prepared abort')
-            tx['state']='ABORTED';save(owner,'AUTH:'+tx['authorization_event_id'],dict(transaction_id=request['transaction_id'],state='RELEASED'))
+            if 'termination' in tx:
+                if tx['state']!='ABORTED' or original_prepare is not None and original_prepare!=tx['prepare_request']:raise PermissionError('B2 terminal artifact substitution')
+            else:
+                if tx['state']!='PREPARED':raise PermissionError('B2 only prepared abort')
+                tx['state']='ABORTED';save(owner,'AUTH:'+tx['authorization_event_id'],dict(transaction_id=request['transaction_id'],state='RELEASED'))
         elif stage=='FINALIZE_MUTATION':
             if tx['state'] not in {'LOCAL_COMMITTED','LOCAL_FINAL'} or request['payload']['local_receipt_digest']!=tx['receipt_digest']:raise PermissionError('B2 local receipt mismatch')
             tx['state']='LOCAL_FINAL'

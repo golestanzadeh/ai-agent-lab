@@ -355,9 +355,9 @@ class IdentityPersistence:
         return payload
 
     @_serialized_identity
-    def execute_local_identity(self,request,*,allowed_case_ids,now=None):
+    def execute_local_identity(self,request,*,allowed_case_ids,now=None,original_prepare=None):
         from agent_lab.identity_local_profile import execute
-        return execute(self,request,allowed_case_ids=allowed_case_ids,now=now)
+        return execute(self,request,allowed_case_ids=allowed_case_ids,now=now,original_prepare=original_prepare)
 
     @_serialized_identity
     def enroll_local_identity(self,kernel,**kwargs):

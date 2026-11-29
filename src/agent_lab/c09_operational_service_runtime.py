@@ -386,9 +386,9 @@ class LocalKernelIdentityServiceClient(KernelIdentityServiceClient):
         self._kernel=kernel;self._deployment=deployment_id;self._authority_factory=authority_factory
         self._signer=signing_key;self._key_id=key_id;self._owner_binding=None
 
-    def _local(self,*,message_type,operation,payload,recovery=False,**kwargs):
+    def _local(self,*,message_type,operation,payload,recovery=False,absent_prepare_abort=False,**kwargs):
         from agent_lab.identity_local_profile import issue,accept_response
-        request=issue(self._kernel,deployment_id=self._deployment,operation=operation,message_type=message_type,payload=payload,signing_key=self._signer,key_id=self._key_id,recovery=recovery,**kwargs)
+        request=issue(self._kernel,deployment_id=self._deployment,operation=operation,message_type=message_type,payload=payload,signing_key=self._signer,key_id=self._key_id,recovery=recovery,absent_prepare_abort=absent_prepare_abort,**kwargs)
         with self._kernel.atomic_execution():
             if recovery and message_type in {'GET_TRANSACTION','ABORT_PREPARED','FINALIZE_MUTATION'}:
                 self._kernel._verify_identity_protocol_state()
@@ -398,7 +398,12 @@ class LocalKernelIdentityServiceClient(KernelIdentityServiceClient):
             with self._authority_factory() as owner:
                 from agent_lab.identity_persistence import IdentityPersistence
                 if not isinstance(owner,IdentityPersistence) or owner._path!=(self._kernel.database_path.parent/'identity.sqlite').resolve():raise ServiceHostError('canonical B2 Identity authority required')
-                response=owner.execute_local_identity(request,allowed_case_ids=frozenset({kwargs['case_id']}))
+                original={}
+                if recovery and message_type=='ABORT_PREPARED':
+                    state=self._kernel._identity_payload('identity_kernel_state','deployment_id',self._deployment)
+                    tx=state.get('mutations',{}).get(kwargs['transaction_id'])
+                    if tx is not None and 'prepare_response' not in tx:original['original_prepare']=tx['prepare_request']
+                response=owner.execute_local_identity(request,allowed_case_ids=frozenset({kwargs['case_id']}),**original)
         return accept_response(self._kernel,request,response)
 
     def read(self,*,operation,payload,transaction_id=None,cancellation=None,**kwargs):
@@ -425,12 +430,36 @@ class LocalKernelIdentityServiceClient(KernelIdentityServiceClient):
                 exists=load(owner,'TX:'+args['transaction_id']) is not None
             reply=(self._local(**args,message_type='GET_TRANSACTION',payload=dict(original_request_digest=old['request_digest']),recovery=recovery) if exists else
                    self._local(**args,message_type='PREPARE_MUTATION',payload=intent['payload'],recovery=True))
-            if reply['outcome']=='COMMITTED_FINAL':return reply
+            if reply['outcome'] in {'COMMITTED_FINAL','ABORTED'}:return reply
         else:
             reply=self._local(**args,message_type='PREPARE_MUTATION',payload=intent['payload'])
         if reply['outcome']=='PREPARED':reply=self._local(**args,message_type='COMMIT_MUTATION',payload=intent['payload'])
         if reply['outcome']!='LOCAL_COMMITTED':raise ServiceHostError('B2 mutation not resumable')
         return self._local(**args,message_type='FINALIZE_MUTATION',payload=dict(local_receipt_digest=H(reply['receipt'])),recovery=recovery)
+
+    def terminate_unprepared_relationship(self,*,owner_id,case_id,tax_year,run_id,workflow_id):
+        """Explicit trusted recovery, never an automatic mutation retry."""
+        from agent_lab.identity_atomic_mutation import load
+        with self._kernel.atomic_execution():
+            self._kernel._verify_identity_protocol_state()
+            state=self._kernel._identity_payload('identity_kernel_state','deployment_id',self._deployment)
+            record=state.get('family_workflows',{}).get(workflow_id)
+            if record is None:raise ServiceHostError('existing relationship workflow required')
+            work=record['workflow']
+            if ((work['owner_id'],work['case_id'],work['tax_year'],work['run_id'],work['action'])!=
+                (owner_id,case_id,tax_year,run_id,'relationship') or len(work['intents'])!=1):raise ServiceHostError('exact relationship recovery scope required')
+            intent=work['intents'][0];tx=state.get('mutations',{}).get(intent['transaction_id'])
+            if tx is None or intent['operation']!='BIND_RELATIONSHIP' or 'prepare_response' in tx or 'commit_response' in tx:raise ServiceHostError('not an absent PREPARE recovery')
+            prior=tx['prepare_request']
+            if any(prior[k]!=intent[k] for k in ('task_id','manifest_id','case_id','run_id','authorization_references','payload')) or prior['tax_year']!=str(tax_year):raise ServiceHostError('original workflow artifact mismatch')
+            if state['active_transaction'] not in {None,intent['transaction_id']}:raise ServiceHostError('another transaction is active')
+            if tx.get('final_response',{}).get('outcome')=='ABORTED':return tx['final_response']
+            with self._authority_factory() as identity:
+                existing=load(identity,'TX:'+intent['transaction_id'])
+                if existing is not None and 'termination' not in existing:raise ServiceHostError('Identity PREPARE/domain state exists')
+            args={k:v for k,v in intent.items() if k not in {'operation','payload'}}
+        return self._local(**args,message_type='ABORT_PREPARED',operation='BIND_RELATIONSHIP',
+            payload=dict(original_request_digest=prior['request_digest']),recovery=True,absent_prepare_abort=True)
 
 
 class KernelServiceRuntime:

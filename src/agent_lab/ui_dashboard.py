@@ -426,6 +426,7 @@ def create_dashboard_app(
     async def family_write(request: Request):
         from agent_lab.family_identity_gateway import FamilyMutationPending
         from agent_lab.owner_identity_consent import NativeConsentError
+        from agent_lab.family_identity_gateway import FamilyRelationshipInputError
         scope=await family_scope(request)
         raw=b""
         async for chunk in request.stream():
@@ -438,6 +439,8 @@ def create_dashboard_app(
             if set(body)!={"action","values"} or type(body["values"]) is not dict:
                 raise ValueError("closed Family command required")
             return family_gateway.mutate(*scope,body["action"],body["values"])
+        except FamilyRelationshipInputError as exc:
+            raise HTTPException(status_code=422,detail=str(exc)) from None
         except NativeConsentError as exc:
             raise HTTPException(status_code=409,detail=exc.code) from None
         except FamilyMutationPending as exc:

@@ -1755,7 +1755,8 @@ class OrchestratorKernel:
         for key,record in state.get("family_workflows",{}).items():
             work=record["workflow"]
             if (work["owner_id"],work["case_id"],work["tax_year"],work["run_id"])!=(owner_id,case_id,tax_year,run_id):continue
-            if any(state.get("mutations",{}).get(item["transaction_id"],{}).get("final_response",{}).get("outcome")!="COMMITTED_FINAL" for item in work["intents"]):
+            terminal={'COMMITTED_FINAL','ABORTED'} if state.get('profile')=='B2_LOCAL_ONLY_V1' else {'COMMITTED_FINAL'}
+            if any(state.get("mutations",{}).get(item["transaction_id"],{}).get("final_response",{}).get("outcome") not in terminal for item in work["intents"]):
                 result.append({"workflow_id":key,"action":work["action"]})
         return result
 

@@ -204,7 +204,19 @@ class LocalFamilyRuntime(FamilyIdentityGateway):
     def read(self,*args,**kwargs):
         result=super().read(*args,**kwargs)
         result.update(relationship_writes_available=True,primary_taxpayer_binding_required=True,primary_association_available=True)
+        state=self.kernel._identity_payload('identity_kernel_state','deployment_id',self.deployment)
+        result['terminal_workflows']=[dict(workflow_id=key,action=value['workflow']['action'],status='TERMINAL_ABORTED')
+            for key,value in state.get('family_workflows',{}).items()
+            if (value['workflow']['owner_id'],value['workflow']['case_id'],value['workflow']['tax_year'],value['workflow']['run_id'])==
+                (self.host.owner_id,result['case_id'],result['tax_year'],result['run_id']) and
+                any(state.get('mutations',{}).get(i['transaction_id'],{}).get('final_response',{}).get('outcome')=='ABORTED' for i in value['workflow']['intents'])]
         return result
+
+    def terminate_failed_relationship(self,case,year,run,workflow_id):
+        self.ensure_ready(recovery=True)
+        record=self.host.registry.get(case)
+        if record is None or record.owner_id!=self.host.owner_id or record.tax_period.year!=year:raise FamilyUnavailable('B2_CASE_SCOPE_DENIED')
+        return self._client.terminate_unprepared_relationship(owner_id=self.host.owner_id,case_id=case,tax_year=year,run_id=run,workflow_id=workflow_id)
 
     def mutate(self,case_id,tax_year,run_id,action,values):
         if action=='primary_association':return self.primary_association(case_id,tax_year,run_id,values)
@@ -213,7 +225,27 @@ class LocalFamilyRuntime(FamilyIdentityGateway):
         from agent_lab.identity_atomic_mutation import protected_json
         required={'subject_a_id','subject_b_id','valid_from','valid_to_exclusive','relationship_type'}
         if action=='relationship_correct':required.add('relationship_id')
-        if type(values) is not dict or set(values)!=required or any(type(v) is not str or len(v)>256 for v in values.values()) or values['relationship_type']!='MARRIAGE' or not values['subject_a_id']<values['subject_b_id']:raise FamilyUnavailable('B2_RELATIONSHIP_INPUT_INVALID')
+        from agent_lab.family_identity_gateway import FamilyRelationshipInputError
+        from agent_lab.person_entity_registry import PersonRecord
+        if type(values) is not dict or set(values)!=required or any(type(v) is not str or len(v)>256 for v in values.values()) or values['relationship_type']!='MARRIAGE':raise FamilyRelationshipInputError('FAMILY_RELATIONSHIP_INPUT_INVALID')
+        values=dict(values)
+        subjects=sorted([values['subject_a_id'],values['subject_b_id']])
+        if not subjects[0] or subjects[0]==subjects[1]:raise FamilyRelationshipInputError('FAMILY_RELATIONSHIP_PERSON_REQUIRED')
+        values['subject_a_id'],values['subject_b_id']=subjects
+        try:
+            start=date.fromisoformat(values['valid_from']);end=date.fromisoformat(values['valid_to_exclusive']) if values['valid_to_exclusive'] else date(tax_year+1,1,1)
+            if start.isoformat()!=values['valid_from'] or not date(tax_year,1,1)<=start<end<=date(tax_year+1,1,1) or values['valid_to_exclusive'] and end.isoformat()!=values['valid_to_exclusive']:raise ValueError()
+        except ValueError:raise FamilyRelationshipInputError('FAMILY_RELATIONSHIP_CASE_YEAR_REQUIRED') from None
+        self.ensure_ready();case=self.host.registry.get(case_id)
+        if case is None or case.owner_id!=self.host.owner_id or case.tax_period.year!=tax_year:raise FamilyUnavailable('B2_CASE_SCOPE_DENIED')
+        with self.authority() as owner:
+            for subject in subjects:
+                if not isinstance(owner._load_identity(subject,require_active=True),PersonRecord):raise FamilyRelationshipInputError('FAMILY_RELATIONSHIP_PERSON_REQUIRED')
+                bindings=owner._db.execute('SELECT valid_from,valid_to_exclusive FROM case_party_role WHERE case_id=? AND subject_id=?',(case_id,subject)).fetchall()
+                if not any(date.fromisoformat(b['valid_from'])<=start and (b['valid_to_exclusive'] is None or end<=date.fromisoformat(b['valid_to_exclusive'])) for b in bindings):raise FamilyRelationshipInputError('FAMILY_RELATIONSHIP_MEMBERSHIP_REQUIRED')
+            if action=='relationship_correct':
+                old=owner._db.execute('SELECT * FROM subject_relationship WHERE case_id=? AND relationship_id=?',(case_id,values['relationship_id'])).fetchone()
+                if old is None or [old['subject_a_id'],old['subject_b_id']]!=subjects:raise FamilyRelationshipInputError('FAMILY_RELATIONSHIP_PERSON_REQUIRED')
         self._scope(self.read_scope(case_id,tax_year,run_id),case_id,tax_year,run_id)
         relationship_id=values.get('relationship_id') or 'REL-'+uuid4().hex
         op='CORRECT_RELATIONSHIP' if action=='relationship_correct' else 'BIND_RELATIONSHIP'

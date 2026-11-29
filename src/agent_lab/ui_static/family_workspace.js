@@ -136,6 +136,25 @@
     if (data.case_id !== root.dataset.caseId || String(data.tax_year) !== root.dataset.taxYear
         || data.run_id !== root.dataset.runId || !Array.isArray(data.people)
         || !Array.isArray(data.relationships)) throw new Error('Family scope mismatch');
+    for (const key of ['subject_a_id','subject_b_id']) {
+      const select = relationshipForm.elements.namedItem(key);
+      const selected = select.value;
+      select.replaceChildren(new Option('—',''));
+      for (const person of data.people) select.add(new Option((person.name || person.person_id) + ' · ' + person.person_id,person.person_id));
+      select.value = data.people.some(p => p.person_id === selected) ? selected : '';
+    }
+    const year=Number(root.dataset.taxYear);
+    relationshipForm.elements.namedItem('valid_from').min=year+'-01-01';
+    relationshipForm.elements.namedItem('valid_from').max=year+'-12-31';
+    relationshipForm.elements.namedItem('valid_to_exclusive').min=year+'-01-02';
+    relationshipForm.elements.namedItem('valid_to_exclusive').max=(year+1)+'-01-01';
+    const history=root.querySelector('#family-terminal-history');
+    if (history) {
+      history.replaceChildren();
+      for (const work of data.terminal_workflows || []) {
+        if (work.status==='TERMINAL_ABORTED') history.append(text('p', (fa ? 'عملیات قبلی با حفظ تاریخچه، ناموفق و پایان‌یافته است: ' : 'Vorheriger Vorgang mit erhaltener Historie beendet (abgebrochen): ') + work.workflow_id));
+      }
+    }
     people.replaceChildren();
     for (const person of data.people) {
       const card = text('article', '');
@@ -207,6 +226,14 @@
       const canonical = JSON.stringify(body, Object.keys({...body, ...values}).sort());
       const response = await fetch(endpoint, {method: 'POST', credentials: 'same-origin',
         headers: {'Content-Type': 'application/json'}, body: canonical});
+      if (response.status === 422) {
+        const error=await response.json();
+        if (typeof error.detail==='string' && error.detail.startsWith('FAMILY_RELATIONSHIP_')) {
+          status.textContent=fa ? 'دو شخص متفاوت از همین پرونده انتخاب کنید و بازهٔ اعتبار را در سال پرونده وارد کنید؛ این تاریخ، تاریخ تاریخی ازدواج نیست. هیچ مجوزی صادر نشد.'
+            : 'Zwei verschiedene Personen dieses Falls und eine Gültigkeit im Steuerjahr wählen; nicht das historische Heiratsdatum. Keine Autorisierung wurde erteilt.';
+          return;
+        }
+      }
       if (!response.ok) throw new Error('Family authorization or reconciliation required');
       form.hidden = true;
       await loadPending(); await load();
@@ -232,6 +259,11 @@
     event.preventDefault();
     if (relationshipForm.reportValidity()) {
       const values = Object.fromEntries(new FormData(relationshipForm));
+      if (!values.subject_a_id || values.subject_a_id===values.subject_b_id) {
+        status.textContent=fa ? 'دو شخص متفاوت از همین پرونده انتخاب کنید.' : 'Zwei verschiedene Personen dieses Falls wählen.';
+        return;
+      }
+      [values.subject_a_id,values.subject_b_id]=[values.subject_a_id,values.subject_b_id].sort();
       const command = values.relationship_id ? 'relationship_correct' : 'relationship';
       if (!values.relationship_id) delete values.relationship_id;
       save(command, values);

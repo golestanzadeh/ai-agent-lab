@@ -65,7 +65,9 @@ def verify(owner):
             from agent_lab.identity_local_profile import PROFILE,validate_stored
             if tx.get('profile')==PROFILE:
                 validate_stored(tx)
-                if tx['state']!='LOCAL_READ':
+                if 'termination' in tx:
+                    if load(owner,'AUTHREF:'+tx['prepare_request']['authorization_references'][0])!=dict(transaction_id=tx['transaction_id'],authorization_event_id=None):raise ValueError('B2 terminal authorization reference missing')
+                elif tx['state']!='LOCAL_READ':
                     auth=load(owner,'AUTH:'+tx['authorization_event_id'])
                     expected='CONSUMED' if tx['state'] in {'LOCAL_COMMITTED','LOCAL_FINAL'} else 'RELEASED' if tx['state']=='ABORTED' else 'RESERVED'
                     if auth!=dict(transaction_id=tx['transaction_id'],state=expected):raise ValueError('B2 authorization integrity')
