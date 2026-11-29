@@ -86,7 +86,7 @@ class CanonicalOwnerDeclarationSource(ProtectedMutationSource):
         dashboard/IPC bypass for person writes: no domain rows change here.
         """
         intent,scope,proof=self._approval(delivery,now)
-        if (H(confirmed_values)!=scope['input_digest'] or scope['operation'] not in {'REGISTER_IDENTITY','CORRECT_PERSON','BIND_PARTY'}):
+        if (H(confirmed_values)!=scope['input_digest'] or scope['operation'] not in {'REGISTER_IDENTITY','CORRECT_PERSON','BIND_PARTY','BIND_RELATIONSHIP','CORRECT_RELATIONSHIP'}):
             raise OwnerAssertionError('Owner source operation/input mismatch')
         case=self.owner._cases.get(scope['case_id'])
         if case is None or case.owner_id!=scope['owner_id'] or str(case.tax_period.year)!=scope['tax_year']:
@@ -94,7 +94,7 @@ class CanonicalOwnerDeclarationSource(ProtectedMutationSource):
         if type(artifacts) is not tuple or not 1<=len(artifacts)<=8:raise OwnerAssertionError('bounded Owner artifacts required')
         material=[]
         for kind,raw in artifacts:
-            if type(raw) is not bytes or not 1<=len(raw)<=65536 or kind not in {'IDENTITY_RECORD','ROLE_EVIDENCE'}:
+            if type(raw) is not bytes or not 1<=len(raw)<=65536 or kind not in {'IDENTITY_RECORD','ROLE_EVIDENCE','RELATIONSHIP_EVIDENCE'}:
                 raise OwnerAssertionError('bounded Owner source content required')
             from agent_lab.identity_atomic_mutation import protected_json
             value=protected_json(raw)
@@ -104,6 +104,13 @@ class CanonicalOwnerDeclarationSource(ProtectedMutationSource):
                 if (len(attrs)!=len(value['lookup_attributes']) or attrs!=wanted or value['identity_id']!=scope['subject_id'] or
                     value['name']!=wanted.get('first_name','')+' '+wanted.get('last_name','') or scope['operation']=='BIND_PARTY'):
                     raise OwnerAssertionError('record differs from Owner-confirmed values')
+            elif kind=='RELATIONSHIP_EVIDENCE':
+                names={'relationship_id','relationship_type','case_id','tax_year','subject_a_id','subject_b_id','valid_from','valid_to_exclusive'}
+                if (scope['operation'] not in {'BIND_RELATIONSHIP','CORRECT_RELATIONSHIP'} or set(value)!=names or
+                    scope['subject_id']!='RELATIONSHIP:'+value['relationship_id'] or value['relationship_type']!='MARRIAGE' or
+                    (value['case_id'],value['tax_year'])!=(scope['case_id'],scope['tax_year']) or
+                    any(value[k]!=confirmed_values[k] for k in ('subject_a_id','subject_b_id','valid_from','valid_to_exclusive')) or
+                    value['subject_a_id']>=value['subject_b_id']):raise OwnerAssertionError('two-person relationship differs from confirmed scope')
             elif value!={'subject_id':scope['subject_id'],'case_id':scope['case_id'],'tax_year':scope['tax_year'],'role':confirmed_values.get('role')} or scope['operation']!='BIND_PARTY':
                 raise OwnerAssertionError('role evidence differs from confirmed scope')
             material.append(dict(reference=_content_digest(raw),kind=kind,content=base64.b64encode(raw).decode()))
@@ -175,6 +182,26 @@ class CanonicalOwnerDeclarationSource(ProtectedMutationSource):
         if raw is None:return None
         # Return real verified content, never a synthetic success/authority flag.
         return MaterializedRevision(ProtectedRevision(PROVIDER,self.root_id,reference,'1'),raw)
+
+    def existing_relationship_evidence(self,kind,reference,case_id,year,subject,start,end):
+        if kind!='RELATIONSHIP_EVIDENCE':return None
+        context=self.owner._protocol_context
+        if context is None or (context['case_id'],context['tax_year'])!=(case_id,str(year)):raise OwnerAssertionError('current exact relationship read context required')
+        verify_storage(self.owner)
+        if not self.owner._db.execute("SELECT 1 FROM sqlite_master WHERE name=?",(TABLE,)).fetchone():return None
+        for row in self.owner._db.execute('SELECT payload_json FROM '+TABLE+" WHERE json_extract(payload_json,'$.intent.case_id')=? AND json_extract(payload_json,'$.intent.tax_year')=?",(case_id,str(year))):
+            data=json.loads(row[0])
+            for entry in data['artifacts']:
+                if entry['kind']!='RELATIONSHIP_EVIDENCE' or entry['reference']!=reference:continue
+                if data['revoked']:raise OwnerAssertionError('relationship declaration revoked')
+                issued=datetime.strptime(data['intent']['issued_at'],'%Y-%m-%dT%H:%M:%S.%fZ').replace(tzinfo=timezone.utc)
+                _,scope,_=self._approval(data['delivery'],issued)
+                raw=base64.b64decode(entry['content'],validate=True);body=json.loads(raw)
+                if (_content_digest(raw)!=reference or scope['subject_id']!='RELATIONSHIP:'+body['relationship_id'] or
+                    scope['owner_id']!=self.owner._cases.get(case_id).owner_id or subject not in {body['subject_a_id'],body['subject_b_id']} or
+                    date.fromisoformat(body['valid_from'])>start or body['valid_to_exclusive'] and date.fromisoformat(body['valid_to_exclusive'])<end):raise OwnerAssertionError('relationship provenance/scope mismatch')
+                return MaterializedRevision(ProtectedRevision(PROVIDER,self.root_id,reference,'1'),raw)
+        return None
 
     def resolve(self,request,case,now):
         if len(request['authorization_references'])!=1:raise OwnerAssertionError('one Owner declaration required')

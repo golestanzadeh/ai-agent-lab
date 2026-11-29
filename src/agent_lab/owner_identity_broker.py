@@ -107,11 +107,19 @@ def _authorize(kernel,scope):
     from agent_lab.ipc_operational_read import OPERATION_CAPABILITIES
     kernel._identity_continuity_context(manifest_id=scope['manifest_id'],task_id=scope['task_id'],
         run_id=scope['run_id'],case_id=scope['case_id'],tax_year=int(scope['tax_year']),operation=scope['operation'])
+    state=kernel._identity_payload('identity_kernel_state','deployment_id',scope['deployment_id'])
+    from agent_lab.identity_local_profile import PROFILE,capabilities
+    if state is not None and state.get('profile')==PROFILE:OPERATION_CAPABILITIES=capabilities()
     capability=OPERATION_CAPABILITIES.get(scope['operation'])
     if capability is None or not kernel.permission_decision(scope['manifest_id'],capability,
         case_id=scope['case_id'],tax_year=int(scope['tax_year']),run_id=scope['run_id']).allowed:
         raise OwnerAssertionError('active exact Kernel permission required')
     state=kernel._identity_payload('identity_kernel_state','deployment_id',scope['deployment_id'])
+    from agent_lab.identity_local_profile import PROFILE
+    if state is not None and state.get('profile')==PROFILE:
+        if state.get('status')!='ACTIVE_LOCAL' or state['artifact']['owner_id']!=scope['owner_id'] or state['store_id']!=scope['store_id']:
+            raise OwnerAssertionError('active exact B2 Owner deployment required')
+        return
     if state is None or state.get('status')!='ACTIVE' or kernel._identity_verified_heads.get(scope['deployment_id'])!=state.get('previous_record'):
         raise OwnerAssertionError('externally verified Identity deployment required')
 
@@ -235,6 +243,12 @@ def canonical_enrollment_binding(kernel):
     import json
     states=[json.loads(row[0]) for row in kernel._connection.execute('SELECT payload_json FROM identity_kernel_state')]
     accepted=[state for state in states if state.get('status')=='ACTIVE' and 'artifact' in state]
+    from agent_lab.identity_local_profile import PROFILE
+    local=[state for state in states if state.get('profile')==PROFILE and state.get('status')=='ACTIVE_LOCAL']
+    if local:
+        if len(local)!=1 or accepted:raise OwnerAssertionError('ambiguous local/external Identity deployment')
+        state=local[0]
+        return dict(deployment_id=state['artifact']['deployment_id'],store_id=state['store_id'])
     if len(accepted)!=1:raise OwnerAssertionError('exact accepted canonical Identity deployment/store unavailable or ambiguous')
     state=accepted[0];artifact=state['artifact'];deployment=artifact['deployment_id'];store=artifact['store_id']
     previous=state.get('previous_record')
@@ -251,8 +265,13 @@ def main():
     from pathlib import Path
     from agent_lab.orchestrator_kernel import OrchestratorKernel
     parser=argparse.ArgumentParser(description='Native Option B Owner credential enrollment; no person records or protected runtime activation')
-    parser.add_argument('--enroll',action='store_true')
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument('--enroll',action='store_true')
+    mode.add_argument('--initialize-b2',action='store_true')
     args=parser.parse_args()
+    if args.initialize_b2:
+        from agent_lab.family_local_runtime import initialize_current_owner
+        print(initialize_current_owner());return 0
     if not args.enroll:
         parser.print_help();return 0
     # Resolve the actual local Owner SID, not a browser actor string. SID chooses

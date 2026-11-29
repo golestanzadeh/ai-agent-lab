@@ -85,6 +85,7 @@
     const response = await fetch(endpoint + (resume && recovery ? "&recovery=" + encodeURIComponent(recovery) : ""), {cache: 'no-store', credentials: 'same-origin'});
     if (!response.ok) {
       const prerequisites = {
+        B2_OWNER_ENROLLMENT_OR_RECOVERY_REQUIRED: fa ? 'ثبت یا تأیید Windows Hello مالک در پروفایل محلی B2 کامل نیست، یا بازیابی لازم است. هیچ ثبت شخصی انجام نشده است.' : 'Die Windows-Hello-Einrichtung des Eigentümers im lokalen B2-Profil ist unvollständig oder eine Wiederherstellung ist erforderlich. Keine Person wurde gespeichert.',
         FAMILY_CANONICAL_IDENTITY_ENROLLMENT_REQUIRED: fa ? 'پایگاه هویت این استقرار هنوز ثبت و تأیید نشده است. ابتدا enrollment قانونی Identity و اتصال مستقل Witness باید تکمیل شود؛ ثبت شخص فعلاً غیرفعال است.' : 'Die Identity-Datenbank dieser Installation ist noch nicht freigegeben. Zuerst sind die geregelte Identity-Einrichtung und unabhängige Witness-Bindung erforderlich.',
         FAMILY_KERNEL_KEY_ENROLLMENT_REQUIRED: fa ? 'کلید حفاظت‌شدهٔ Kernel موجود نیست. ثبت کنترل‌شدهٔ کلید با مسیر تأییدشدهٔ مالک لازم است؛ کلید جایگزین خودکار ساخته نمی‌شود.' : 'Der geschützte Kernel-Schlüssel fehlt. Die freigegebene Eigentümer-Einrichtung ist erforderlich; kein automatischer Ersatz.',
         FAMILY_IDENTITY_KEY_ENROLLMENT_REQUIRED: fa ? 'کلید حفاظت‌شدهٔ Identity موجود نیست. ثبت کنترل‌شده با مسیر تأییدشدهٔ مالک لازم است.' : 'Der geschützte Identity-Schlüssel fehlt. Die freigegebene Eigentümer-Einrichtung ist erforderlich.',
@@ -149,6 +150,23 @@
     for (const relation of data.relationships) {
       relationships.append(text('p', (fa ? 'ازدواج: ' : 'Ehe: ') + relation.subject_a_id + ' ↔ '
         + relation.subject_b_id + (fa ? ' · اعتبار در پرونده از ' : ' · im Fall gültig ab ') + relation.valid_from));
+      if (data.relationship_writes_available) {
+        const edit = text('button', fa ? 'اصلاح اعتبار رابطه با حفظ تاریخچه' : 'Gültigkeit mit Historie korrigieren');
+        edit.type = 'button';
+        edit.addEventListener('click', () => {
+          for (const name of ['relationship_id','subject_a_id','subject_b_id','valid_from','valid_to_exclusive']) {
+            relationshipForm.elements.namedItem(name).value = relation[name] || '';
+          }
+          relationshipForm.elements.namedItem('valid_from').focus();
+        });
+        relationships.append(edit);
+      }
+
+    }
+    if (data.primary_taxpayer_binding_required) {
+      const roles = form.elements.namedItem('role');
+      roles.querySelector('[value="PRIMARY_TAXPAYER"]').disabled = true;
+      if (roles.value === 'PRIMARY_TAXPAYER') roles.value = '';
     }
     add.disabled = !data.writes_available || !!pendingWork.length;
     relationshipForm.hidden = !data.relationship_writes_available;
@@ -190,7 +208,12 @@
   });
   relationshipForm.addEventListener('submit', event => {
     event.preventDefault();
-    if (relationshipForm.reportValidity()) save('relationship', Object.fromEntries(new FormData(relationshipForm)));
+    if (relationshipForm.reportValidity()) {
+      const values = Object.fromEntries(new FormData(relationshipForm));
+      const command = values.relationship_id ? 'relationship_correct' : 'relationship';
+      if (!values.relationship_id) delete values.relationship_id;
+      save(command, values);
+    }
   });
   loadPending().then(() => load()).catch(unavailable);
 })();

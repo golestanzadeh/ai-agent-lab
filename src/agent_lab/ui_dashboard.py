@@ -358,7 +358,7 @@ def create_dashboard_app(
             from agent_lab.runtime_activation import ReadinessStatus
             blocker="FAMILY_RUNTIME_BINDING_REQUIRED" if family_gateway is None else "CASE_REGISTRY_BINDING_REQUIRED"
             if family_gateway is None:
-                safe_blockers={"FAMILY_CANONICAL_IDENTITY_ENROLLMENT_REQUIRED","FAMILY_KERNEL_KEY_ENROLLMENT_REQUIRED",
+                safe_blockers={"B2_OWNER_ENROLLMENT_OR_RECOVERY_REQUIRED","FAMILY_CANONICAL_IDENTITY_ENROLLMENT_REQUIRED","FAMILY_KERNEL_KEY_ENROLLMENT_REQUIRED",
                     "FAMILY_IDENTITY_KEY_ENROLLMENT_REQUIRED","FAMILY_ACCEPTED_DEPLOYMENT_BINDING_REQUIRED",
                     "FAMILY_ACCEPTED_RUNTIME_PORTS_REQUIRED"}
                 candidate=getattr(request.app.state,'family_blocker',None)

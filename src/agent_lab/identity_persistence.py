@@ -354,6 +354,16 @@ class IdentityPersistence:
         if not hmac.compare_digest(row["digest"],self._mac(payload)) or any(payload[name]!=row[name] for name in ("deployment_id","store_id","epoch","head")):raise ValueError("logical continuity integrity failure")
         return payload
 
+    @_serialized_identity
+    def execute_local_identity(self,request,*,allowed_case_ids,now=None):
+        from agent_lab.identity_local_profile import execute
+        return execute(self,request,allowed_case_ids=allowed_case_ids,now=now)
+
+    @_serialized_identity
+    def enroll_local_identity(self,kernel,**kwargs):
+        from agent_lab.identity_local_profile import enroll
+        return enroll(kernel,self,**kwargs)
+
     def _verify_logical_integrity(self):
         from agent_lab.identity_logical_continuity import H,domain_snapshot,checkpoint_identifiers,witness_commitment
         from agent_lab.ipc_operational_read import validate_response
@@ -747,7 +757,24 @@ class IdentityPersistence:
         for row in self._db.execute("SELECT * FROM legacy_identity_reference"):
             expected["LEGACY_REFERENCE_PRESERVE"].append((row["case_id"],"UNMAPPED",self._mac({"legacy_reference_digest":self._mac(row["legacy_reference"])})))
         for row in self._db.execute("SELECT * FROM subject_relationship"):
-            expected["SUBJECT_RELATIONSHIP_BIND"].append((row["case_id"],row["relationship_id"],self._mac({"digest":row["digest"]})))
+            original=row['digest']
+            if row['revision']>1:
+                from agent_lab.identity_atomic_mutation import load
+                changes=[]
+                for txrow in self._db.execute("SELECT key FROM identity_mutation_record WHERE key LIKE 'TX:%'"):
+                    tx=load(self,txrow[0])
+                    if tx.get('profile')=='B2_LOCAL_ONLY_V1' and tx.get('state') in {'LOCAL_COMMITTED','LOCAL_FINAL'} and tx.get('object_id')==row['relationship_id'] and 'relationship_transition' in tx:
+                        changes.append(tx)
+                changes.sort(key=lambda tx:tx['relationship_transition']['revision'])
+                if [tx['relationship_transition']['revision'] for tx in changes]!=list(range(2,row['revision']+1)):raise ValueError('B2 relationship correction history missing')
+                original=changes[0]['prior_relationship']['digest'];prior=original
+                for tx in changes:
+                    change=tx['relationship_transition']
+                    if change['prior_digest']!=prior:raise ValueError('B2 relationship correction chain')
+                    prior=change['next_digest']
+                    expected.setdefault('B2_RELATIONSHIP_CORRECT',[]).append((row['case_id'],row['relationship_id'],self._mac(change)))
+                if prior!=row['digest']:raise ValueError('B2 relationship latest revision mismatch')
+            expected["SUBJECT_RELATIONSHIP_BIND"].append((row["case_id"],row["relationship_id"],self._mac({"digest":original})))
         for row in self._db.execute("SELECT * FROM relationship_fact_binding"):
             expected["RELATIONSHIP_FACT_BIND"].append((row["case_id"],row["relationship_id"],self._mac({"digest":row["digest"]})))
         observed={action:[] for action in expected}
@@ -796,6 +823,8 @@ class IdentityPersistence:
         if self._protocol_context is not None:
             request=self._protocol_context
             allowed_action={"READ_CASE_IDENTITY":{"read_party"},"LIST_PARTIES":{"read_party"},"READ_FACTS":{"read_party","read_fact"},"LIST_RELATIONSHIPS":{"read_party"},"READ_FAMILY":{"read_party"},"REGISTER_IDENTITY":{"register_identity"},"UPDATE_IDENTITY_STATUS":{"update_identity"},"BIND_PARTY":{"bind_party"},"CORRECT_PARTY_ROLE":{"update_identity","bind_party"},"BIND_FACT":{"bind_fact","read_party"},"CORRECT_PERSON":{"update_identity","read_party"}}.get(request["domain_operation"],set())
+            if request.get('contract')=='oi0002.kernel-identity-local/2.0' and request['domain_operation'] in {'BIND_RELATIONSHIP','CORRECT_RELATIONSHIP'}:
+                allowed_action={'read_party','bind_party','update_identity'}
             if case is not None and action in allowed_action and case_id==request["case_id"] and str(case.tax_period.year)==request["tax_year"] and authorization_ref==request["authorization_references"][0]:return
             raise PermissionError("signed read context cannot authorize this action/scope")
         if case is None or not authorization_ref or self._authorize is None:

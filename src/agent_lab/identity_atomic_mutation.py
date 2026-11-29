@@ -62,6 +62,15 @@ def verify(owner):
                 raise ValueError("stored mutation response corruption")
         if key.startswith("TX:"):
             tx = load(owner, key)
+            from agent_lab.identity_local_profile import PROFILE,validate_stored
+            if tx.get('profile')==PROFILE:
+                validate_stored(tx)
+                if tx['state']!='LOCAL_READ':
+                    auth=load(owner,'AUTH:'+tx['authorization_event_id'])
+                    expected='CONSUMED' if tx['state'] in {'LOCAL_COMMITTED','LOCAL_FINAL'} else 'RELEASED' if tx['state']=='ABORTED' else 'RESERVED'
+                    if auth!=dict(transaction_id=tx['transaction_id'],state=expected):raise ValueError('B2 authorization integrity')
+                    if load(owner,'AUTHREF:'+tx['prepare_request']['authorization_references'][0])!=dict(transaction_id=tx['transaction_id'],authorization_event_id=tx['authorization_event_id']):raise ValueError('B2 authorization lineage')
+                continue
             auth = load(owner, "AUTH:" + tx["authorization_event_id"])
             binding = load(owner,"AUTHREF:"+tx["prepare_request"]["authorization_references"][0])
             if binding != dict(transaction_id=tx["transaction_id"],authorization_event_id=tx["authorization_event_id"]):
@@ -166,6 +175,9 @@ def role_reference(refs, evidence_refs):
 
 
 def apply_domain(owner, request, refs):
+    from agent_lab.identity_local_profile import CONTRACT,RELATIONSHIPS,apply_relationship
+    if request['contract']==CONTRACT and request['domain_operation'] in RELATIONSHIPS:
+        return apply_relationship(owner,request,refs)
     """Only the existing accepted domain APIs may change Identity rows."""
     from agent_lab.identity_persistence import CasePartyRole
     from agent_lab.person_entity_registry import RegistryStatus
@@ -267,6 +279,11 @@ def evidence_check(refs, kind, reference, case, year, subject, start, end):
     if artifact is None or artifact.kind != kind:
         raise PermissionError("protected evidence kind mismatch")
     scope = artifact.accepted.scope
+    if kind=='RELATIONSHIP_EVIDENCE' and scope.subject_id.startswith('RELATIONSHIP:'):
+        body=protected_json(artifact.observed.content)
+        if (body.get('relationship_id')!=scope.subject_id.removeprefix('RELATIONSHIP:') or subject not in {body.get('subject_a_id'),body.get('subject_b_id')} or body.get('case_id')!=case or body.get('tax_year')!=str(year)):
+            raise PermissionError('two-subject relationship evidence mismatch')
+        subject=scope.subject_id
     if ((scope.case_id,scope.tax_year,scope.subject_id) != (case,year,subject)
             or scope.valid_from > start or scope.valid_to_exclusive < end):
         raise PermissionError("protected evidence scope mismatch")
@@ -274,7 +291,16 @@ def evidence_check(refs, kind, reference, case, year, subject, start, end):
 
 def preview(owner, request, refs, mutation_time):
     previous_resolver = owner._resolve_evidence
-    owner._resolve_evidence = lambda *args:evidence_check(refs,*args)
+    def scoped_evidence(*args):
+        kind,reference,case,year,subject,start,end=args
+        from agent_lab.identity_owner_source import CanonicalOwnerDeclarationSource
+        if (reference not in refs and request['contract']=='oi0002.kernel-identity-local/2.0' and
+            request['domain_operation'] in {'BIND_RELATIONSHIP','CORRECT_RELATIONSHIP'} and isinstance(owner._mutation_source,CanonicalOwnerDeclarationSource)):
+            relation=protected_json(refs[request['payload']['relationship_ref']].observed.content)
+            if subject not in {relation['subject_a_id'],relation['subject_b_id']}:raise PermissionError('relationship historical subject mismatch')
+            if owner._mutation_source.existing_role_evidence(*args) is not None:return
+        return evidence_check(refs,*args)
+    owner._resolve_evidence = scoped_evidence
     owner._protocol_transaction = True
     owner._protocol_context = request
     owner._mutation_time = mutation_time

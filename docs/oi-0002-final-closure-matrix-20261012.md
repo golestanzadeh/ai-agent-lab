@@ -66,3 +66,8 @@ Next executable UI package after OI-0002 closure: **UI25-02 durable Case/Tax-Yea
 ## Exact continuation
 
 After capacity readmission: create the single bounded ADR for the approved Kernel↔Identity Windows-local IPC; obtain independent architecture/security PASS; implement only C03–C09/C11/C12; run the complete four-principal campaign; freeze SHA/evidence; obtain independent final PASS; then and only then record `OI-0002 / ACCEPTED / CLOSED` and resume the approved UI delivery sequence. Do not start OI-0003.
+
+
+## B2 scope overlay — Owner approval 2026-11-24
+
+The frozen external C01–C13 matrix above remains historical/external-profile evidence. It is NOT a global block on the separately approved B2 local profile. C01 sole Kernel, C04 correlation/idempotency, C05 authorization, domain/evidence/audit/recovery and explicit submission approvals remain mandatory. C02 same-user custody and C03 in-process signed boundary replace four-token isolation only for B2; they do not claim OS-independent separation. C06 continuity/finality and C08/C09 rollback-related guarantees are LOCAL_ONLY under B2, not independently externally protected. C11/C13 deployment/recovery verification must be evaluated against that explicit local threat model; external custody/retention/restore evidence is not fabricated or marked PASS. GCS/KMS/federation provisioning remains suspended. No external-profile criterion is closed by this overlay, and no operational B2 acceptance is granted before its exact-build review and live scoped campaign. The versioned operational addendum defines the local profile and remaining PRIMARY_TAXPAYER association Human Gate.

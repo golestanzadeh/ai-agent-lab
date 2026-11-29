@@ -211,6 +211,7 @@ def domain_result(connection,operation,case_id,tax_year,object_id):
             if row["revision"]<2:raise ValueError("missing correction revision")
             for revision in (row["revision"]-1,row["revision"]):add("case_party_role_history",{"binding_id":object_id,"revision":revision})
     elif operation=="BIND_FACT":add("subject_fact_binding",{"request_id":object_id})
+    elif operation in {"BIND_RELATIONSHIP","CORRECT_RELATIONSHIP"}:add("subject_relationship",{"relationship_id":object_id})
     else:raise ValueError("unsupported mutation result operation")
     selected.sort(key=lambda row:(row["table"].encode("utf-16-be"),C({"key":row["primary_key"]})))
     return {"profile":"identity-domain-result/1","case_id":case_id,"tax_year":tax_year,"domain_operation":operation,"rows":selected}

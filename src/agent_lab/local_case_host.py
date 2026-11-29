@@ -414,10 +414,15 @@ class LocalCaseHost:
 def create_local_case_app(*, kernel_dispatch=None, family_gateway=None,family_binding=None,case_host=None):
     host = case_host if case_host is not None else LocalCaseHost()
     from agent_lab.option_b_family_binding import BoundFamilyIdentityGateway
-    if family_gateway is not None and not isinstance(family_gateway,BoundFamilyIdentityGateway):family_gateway=None
+    from agent_lab.family_local_runtime import LocalFamilyRuntime
+    if family_gateway is not None and not isinstance(family_gateway,(BoundFamilyIdentityGateway,LocalFamilyRuntime)):family_gateway=None
     if family_gateway is None:
         from agent_lab.option_b_family_binding import compose_family_gateway
         family_gateway=compose_family_gateway(host,family_binding)
+    b2_blocker=None
+    if family_gateway is None and family_binding is None and (host.root/'identity.sqlite').is_file():
+        try:family_gateway=LocalFamilyRuntime(host)
+        except Exception:b2_blocker='B2_OWNER_ENROLLMENT_OR_RECOVERY_REQUIRED'
     if kernel_dispatch is None:
         from agent_lab.case_analysis_kernel_dispatch import CaseAnalysisKernelDispatcher
         from agent_lab.case_analysis_gemini_worker import GeminiCaseDocumentWorker
@@ -429,6 +434,7 @@ def create_local_case_app(*, kernel_dispatch=None, family_gateway=None,family_bi
     if family_gateway is None:
         from agent_lab.option_b_family_binding import local_family_prerequisite
         app.state.family_blocker = local_family_prerequisite(host.root)
+        if b2_blocker:app.state.family_blocker=b2_blocker
     from fastapi import Form, HTTPException, Request
     from fastapi.responses import JSONResponse
 
