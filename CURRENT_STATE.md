@@ -484,3 +484,6 @@ New deletion/selection features are NOT implemented or authorized. CASE-2025-000
 ## B2 bounded Family core — 2026-11-29
 
 Independent BOUNDED_FAMILY_CORE_OPERATIONAL_PASS on c08bd9e: actual UCV enrollment, canonical create/role/correct/restart, seven read-only receipt/audit/baseline checks and ordinary FA/DE case-to-Family navigation. FullB2/Family remains HUMAN_REQUIRED for only outstanding synthetic Primary/marriage evidence; new second-person attempt timed out before any mutation. No real2025 data changed. Exact continuation, evidence and quota are in existing PROJECT_CHECKPOINT.md and active OI-0002 in OPEN_ITEMS.md. No re-enrollment or external custody provisioning required for this approved B2 scope.
+
+
+B2 marriage recovery2026-11-29: accepted a8057d8, failed workflow TERMINAL_ABORTED with history intact; actual dashboard200/two original synthetic persons/pending0, no logical/domain/auth consumption change. READY_FOR_OWNER_MARRIAGE_TEST; not fullmarriage acceptance. See canonical checkpoint/openitems.
