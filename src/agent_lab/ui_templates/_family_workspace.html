@@ -14,6 +14,15 @@
   <p>{{ 'اطلاعات سالانه مانند مالیات کلیسا جدا از هویت شخص نگهداری می‌شوند. تغییر آن‌ها در این فرم فعال نیست.' if lang == 'fa-IR' else 'Jahresbezogene Fakten wie Kirchensteuer bleiben von der Person getrennt. Änderungen sind hier nicht aktiviert.' }}</p>
   <h3>{{ 'روابط تأییدشده' if lang == 'fa-IR' else 'Belegte Beziehungen' }}</h3>
   <div id="family-relationships" aria-live="polite"></div>
+  <form id="family-primary-form" class="family-editor" hidden>
+    <h3>{{ 'اتصال صریح مؤدی اصلی' if lang == 'fa-IR' else 'Explizite Zuordnung der steuerpflichtigen Person' }}</h3>
+    <p>{{ 'مالک حساب Windows فقط دسترسی برنامه را کنترل می‌کند. شخص را صریح انتخاب کنید؛ هر تغییر با Windows Hello تأیید می‌شود.' if lang == 'fa-IR' else 'Das Windows-Konto bleibt Zugriffsinhaber. Person ausdrücklich auswählen; jede Änderung wird mit Windows Hello bestätigt.' }}</p>
+    <input name="person_id" type="hidden">
+    <label>{{ 'عملیات' if lang == 'fa-IR' else 'Aktion' }}<select name="action" required><option value="">—</option><option value="CREATE">{{ 'تعیین مؤدی اصلی' if lang == 'fa-IR' else 'Zuordnen' }}</option><option value="REASSIGN">{{ 'جابه‌جایی مؤدی اصلی' if lang == 'fa-IR' else 'Neu zuordnen' }}</option><option value="REMOVE">{{ 'حذف عنوان مؤدی اصلی' if lang == 'fa-IR' else 'Zuordnung entfernen' }}</option></select></label>
+    <label>{{ 'شخص ثبت‌شده در همین پرونده' if lang == 'fa-IR' else 'Bereits zugeordnete Person dieses Falls' }}<select name="binding_id" required><option value="">—</option></select></label>
+    <label>{{ 'نقش صریح شخص قبلی پس از جابه‌جایی/حذف' if lang == 'fa-IR' else 'Ausdrückliche Folgerolle der bisherigen Person' }}<select name="replacement_role"><option value="">—</option><option value="SPOUSE_OR_PARTNER">{{ 'همسر' if lang == 'fa-IR' else 'Ehepartner/in' }}</option><option value="CHILD">{{ 'فرزند' if lang == 'fa-IR' else 'Kind' }}</option><option value="OTHER_DEPENDENT_OR_RELEVANT_PERSON">{{ 'شخص مرتبط دیگر' if lang == 'fa-IR' else 'Weitere Person' }}</option></select></label>
+    <button type="submit">{{ 'بررسی و تأیید با Windows Hello' if lang == 'fa-IR' else 'Prüfen und mit Windows Hello bestätigen' }}</button>
+  </form>
   <form id="family-relationship-form" hidden>
     <input name="relationship_id" type="hidden"><input name="relationship_type" type="hidden" value="MARRIAGE">
     <label>{{ 'شناسه شخص اول' if lang == 'fa-IR' else 'Erste Personen-ID' }}<input name="subject_a_id" required maxlength="256"></label>
@@ -22,7 +31,7 @@
     <label>{{ 'پایان اعتبار (اختیاری)' if lang == 'fa-IR' else 'Gültig bis ausschließlich (optional)' }}<input name="valid_to_exclusive" type="date"></label>
     <button type="submit">{{ 'ثبت رابطه ازدواج با مجوز معتبر' if lang == 'fa-IR' else 'Belegte Ehe zuordnen' }}</button>
   </form>
-  <p>{{ 'روابط ازدواج موجود قابل خواندن‌اند. ایجاد رابطه تا تکمیل اتصال شواهد دو شخص غیرفعال است؛ رابطه والد–فرزند در قرارداد فعلی پشتیبانی نمی‌شود.' if lang == 'fa-IR' else 'Bestehende Ehen sind lesbar. Neue Beziehungen bleiben bis zur Zwei-Personen-Belegbindung gesperrt; Eltern-Kind-Beziehungen sind nicht im Vertrag enthalten.' }}</p>
+  <p>{{ 'رابطه ازدواج به شواهد معتبر هر دو شخص نیاز دارد؛ رابطه والد–فرزند در قرارداد فعلی پشتیبانی نمی‌شود.' if lang == 'fa-IR' else 'Eine Ehezuordnung benötigt gültige Belege beider Personen; Eltern-Kind-Beziehungen sind nicht im Vertrag enthalten.' }}</p>
 </section>
 <script src="{{ url_for('static', path='/family_workspace.js') }}" defer></script>
 {% endif %}

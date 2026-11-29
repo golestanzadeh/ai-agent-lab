@@ -117,6 +117,7 @@ def _authorize(kernel,scope):
     state=kernel._identity_payload('identity_kernel_state','deployment_id',scope['deployment_id'])
     from agent_lab.identity_local_profile import PROFILE
     if state is not None and state.get('profile')==PROFILE:
+        if scope['operation']=='PRIMARY_ASSOCIATION' and not kernel.permission_decision(scope['manifest_id'],'identity_update',case_id=scope['case_id'],tax_year=int(scope['tax_year']),run_id=scope['run_id']).allowed:raise OwnerAssertionError('primary update permission required')
         if state.get('status')!='ACTIVE_LOCAL' or state['artifact']['owner_id']!=scope['owner_id'] or state['store_id']!=scope['store_id']:
             raise OwnerAssertionError('active exact B2 Owner deployment required')
         return

@@ -823,7 +823,7 @@ class IdentityPersistence:
         if self._protocol_context is not None:
             request=self._protocol_context
             allowed_action={"READ_CASE_IDENTITY":{"read_party"},"LIST_PARTIES":{"read_party"},"READ_FACTS":{"read_party","read_fact"},"LIST_RELATIONSHIPS":{"read_party"},"READ_FAMILY":{"read_party"},"REGISTER_IDENTITY":{"register_identity"},"UPDATE_IDENTITY_STATUS":{"update_identity"},"BIND_PARTY":{"bind_party"},"CORRECT_PARTY_ROLE":{"update_identity","bind_party"},"BIND_FACT":{"bind_fact","read_party"},"CORRECT_PERSON":{"update_identity","read_party"}}.get(request["domain_operation"],set())
-            if request.get('contract')=='oi0002.kernel-identity-local/2.0' and request['domain_operation'] in {'BIND_RELATIONSHIP','CORRECT_RELATIONSHIP'}:
+            if request.get('contract')=='oi0002.kernel-identity-local/2.0' and request['domain_operation'] in {'BIND_RELATIONSHIP','CORRECT_RELATIONSHIP','PRIMARY_ASSOCIATION'}:
                 allowed_action={'read_party','bind_party','update_identity'}
             if case is not None and action in allowed_action and case_id==request["case_id"] and str(case.tax_period.year)==request["tax_year"] and authorization_ref==request["authorization_references"][0]:return
             raise PermissionError("signed read context cannot authorize this action/scope")

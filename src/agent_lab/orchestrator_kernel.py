@@ -1689,16 +1689,17 @@ class OrchestratorKernel:
             state=self._identity_payload("identity_kernel_state","deployment_id",deployment_id)
             if state is None or not (state["status"]=="ACTIVE" or (state.get("profile")=="B2_LOCAL_ONLY_V1" and state["status"]=="ACTIVE_LOCAL")) or self.kill_switch_state()!="RUNNING":
                 raise PermissionDenied("Family workflow authority unavailable")
+            if state.get('profile')=='B2_LOCAL_ONLY_V1':
+                from agent_lab.identity_local_profile import capabilities,REL_PAYLOAD,PRIMARY_PAYLOAD
+                OPERATION_CAPABILITIES=capabilities()
+                PAYLOADS={**PAYLOADS,'BIND_RELATIONSHIP':REL_PAYLOAD-{'owner_input_digest'},'CORRECT_RELATIONSHIP':REL_PAYLOAD-{'owner_input_digest'},'PRIMARY_ASSOCIATION':PRIMARY_PAYLOAD-{'owner_input_digest'}}
             records=state.get("family_workflows",{})
             if workflow is not None:
                 if set(workflow)!={"owner_id","case_id","tax_year","run_id","action","input_digest","intents"}:
                     raise ContractError("closed Family workflow required")
                 expected={"create":["REGISTER_IDENTITY","BIND_PARTY"],"correct":["CORRECT_PERSON"],"associate":["BIND_PARTY"]}
                 if state.get('profile')=='B2_LOCAL_ONLY_V1':
-                    from agent_lab.identity_local_profile import capabilities,REL_PAYLOAD
-                    OPERATION_CAPABILITIES=capabilities()
-                    PAYLOADS={**PAYLOADS,'BIND_RELATIONSHIP':REL_PAYLOAD-{'owner_input_digest'},'CORRECT_RELATIONSHIP':REL_PAYLOAD-{'owner_input_digest'}}
-                    expected.update(relationship=['BIND_RELATIONSHIP'],relationship_correct=['CORRECT_RELATIONSHIP'])
+                    expected.update(relationship=['BIND_RELATIONSHIP'],relationship_correct=['CORRECT_RELATIONSHIP'],primary_association=['PRIMARY_ASSOCIATION'])
                 if (workflow["action"] not in expected or type(workflow["intents"]) is not list or
                         [item["operation"] for item in workflow["intents"]]!=expected[workflow["action"]]):
                     raise ContractError("closed Family operations required")

@@ -175,6 +175,9 @@ def role_reference(refs, evidence_refs):
 
 
 def apply_domain(owner, request, refs):
+    if request['contract']=='oi0002.kernel-identity-local/2.0' and request['domain_operation']=='PRIMARY_ASSOCIATION':
+        from agent_lab.identity_local_profile import apply_primary
+        return apply_primary(owner,request,refs)
     from agent_lab.identity_local_profile import CONTRACT,RELATIONSHIPS,apply_relationship
     if request['contract']==CONTRACT and request['domain_operation'] in RELATIONSHIPS:
         return apply_relationship(owner,request,refs)

@@ -18,8 +18,76 @@ CONTRACT='oi0002.kernel-identity-local/2.0'
 PROFILE='B2_LOCAL_ONLY_V1'
 APPROVAL='OWNER_APPROVED_B2_20261124'
 STAGES={'READ_IDENTITY_STATE','PREPARE_MUTATION','COMMIT_MUTATION','GET_TRANSACTION','ABORT_PREPARED','FINALIZE_MUTATION'}
-RELATIONSHIPS={'BIND_RELATIONSHIP':'case_party_bind','CORRECT_RELATIONSHIP':'identity_update'}
+RELATIONSHIPS={'BIND_RELATIONSHIP':'case_party_bind','CORRECT_RELATIONSHIP':'identity_update','PRIMARY_ASSOCIATION':'case_party_bind'}
 REL_PAYLOAD={'request_id','subject_id','relationship_ref','evidence_refs','owner_input_digest'}
+PRIMARY_PAYLOAD={'request_id','subject_id','association_ref','evidence_refs','owner_input_digest'}
+
+
+def primary_changes(owner,case_id,year,values):
+    """Derive an explicit role correction; never choose or register a person."""
+    from agent_lab.identity_persistence import PARTY_ROLES
+    fields={'action','person_id','binding_id','replacement_role'}
+    if type(values) is not dict or set(values)!=fields or any(type(v) is not str or len(v)>256 for v in values.values()):raise ValueError('closed primary association input')
+    if values['action'] not in {'CREATE','REASSIGN','REMOVE'}:raise ValueError('primary association action')
+    case=owner._cases.get(case_id)
+    if case is None or case.tax_period.year!=year:raise PermissionError('primary case/year mismatch')
+    owner._verify_data_integrity()
+    rows=[dict(row) for row in owner._db.execute('SELECT * FROM case_party_role WHERE case_id=? AND valid_from<? AND (valid_to_exclusive IS NULL OR valid_to_exclusive>?)',(case_id,str(year+1)+'-01-01',str(year)+'-01-01'))]
+    selected=[r for r in rows if r['binding_id']==values['binding_id'] and r['subject_id']==values['person_id'] and r['subject_type']=='PERSON']
+    if len(selected)!=1:raise PermissionError('explicit associated person/binding required')
+    primary=[r for r in rows if r['role']=='PRIMARY_TAXPAYER']
+    if len(primary)>1:raise PermissionError('primary history requires reconciliation')
+    mode=values['action'];target=selected[0];changes=[]
+    if mode=='CREATE':
+        if primary or target['role']=='PRIMARY_TAXPAYER' or values['replacement_role']:raise ValueError('primary already assigned or unexpected replacement role')
+    else:
+        if len(primary)!=1:raise ValueError('one existing primary required')
+        if values['replacement_role'] not in PARTY_ROLES-{'PRIMARY_TAXPAYER'}:raise ValueError('explicit replacement role required')
+        if mode=='REMOVE' and primary[0]['binding_id']!=target['binding_id']:raise PermissionError('removal must name exact primary binding')
+        if mode=='REASSIGN' and primary[0]['binding_id']==target['binding_id']:raise ValueError('reassignment must choose another person')
+        changes.append(dict(before=primary[0],after_role=values['replacement_role']))
+    if mode!='REMOVE':changes.append(dict(before=target,after_role='PRIMARY_TAXPAYER'))
+    for change in changes:
+        if owner._load_identity(change['before']['subject_id'],require_active=True) is None:raise PermissionError('active person required')
+    proposed={r['binding_id']:r['role'] for r in rows}
+    for c in changes:proposed[c['before']['binding_id']]=c['after_role']
+    for role in ('PRIMARY_TAXPAYER','SPOUSE_OR_PARTNER'):
+        group=[r for r in rows if proposed[r['binding_id']]==role]
+        for i,a in enumerate(group):
+            for b in group[i+1:]:
+                if (a['valid_to_exclusive'] is None or b['valid_from']<a['valid_to_exclusive']) and (b['valid_to_exclusive'] is None or a['valid_from']<b['valid_to_exclusive']):raise ValueError('conflicting role assignments')
+    if sum(role=='PRIMARY_TAXPAYER' for role in proposed.values())>1:raise ValueError('one primary per case/year')
+    return dict(action=mode,case_id=case_id,tax_year=str(year),selected_person_id=values['person_id'],changes=changes)
+
+
+def apply_primary(owner,request,refs):
+    from agent_lab.identity_atomic_mutation import protected_json
+    from agent_lab.identity_owner_source import CanonicalOwnerDeclarationSource
+    if request['contract']!=CONTRACT or not isinstance(owner._mutation_source,CanonicalOwnerDeclarationSource):raise PermissionError('canonical B2 Owner source required for primary association')
+    artifact=refs.get(request['payload']['association_ref'])
+    if artifact is None or artifact.kind!='PRIMARY_ASSOCIATION_EVIDENCE':raise PermissionError('primary source unavailable')
+    body=protected_json(artifact.observed.content)
+    declaration=owner._mutation_source._row(request['authorization_references'][0])
+    confirmed=declaration['confirmed_values'];values={k:confirmed[k] for k in ('action','person_id','binding_id','replacement_role')}
+    expected=primary_changes(owner,request['case_id'],int(request['tax_year']),values)
+    if body!=expected or request['payload']['subject_id']!=body['selected_person_id'] or request['payload']['owner_input_digest']!=H(confirmed):raise PermissionError('primary confirmed scope/content mismatch')
+    owner._check_access('bind_party',request['case_id'],request['authorization_references'][0])
+    for change in body['changes']:
+        prior=change['before']
+        names=('binding_id','case_id','subject_type','subject_id','role','valid_from','valid_to_exclusive','evidence_ref','authorization_ref')
+        original={k:prior[k] for k in names}
+        reference=request['payload']['association_ref'];auth=request['authorization_references'][0]
+        replacement={**original,'role':change['after_role'],'evidence_ref':reference,'authorization_ref':auth}
+        revision=prior['revision']+1
+        history=owner._db.execute('SELECT 1 FROM case_party_role_history WHERE binding_id=? AND revision=?',(prior['binding_id'],prior['revision'])).fetchone()
+        if history is None:
+            old={**original,'revision':prior['revision'],'correction_evidence_ref':reference}
+            owner._db.execute('INSERT INTO case_party_role_history VALUES(?,?,?,?,?)',(prior['binding_id'],prior['revision'],json.dumps(old,sort_keys=True,separators=(',',':')),owner._mac(old),reference))
+        new={**replacement,'revision':revision,'correction_evidence_ref':reference}
+        owner._db.execute('INSERT INTO case_party_role_history VALUES(?,?,?,?,?)',(prior['binding_id'],revision,json.dumps(new,sort_keys=True,separators=(',',':')),owner._mac(new),reference))
+        owner._db.execute('UPDATE case_party_role SET role=?,evidence_ref=?,authorization_ref=?,revision=?,digest=? WHERE binding_id=?',(change['after_role'],reference,auth,revision,owner._mac(replacement),prior['binding_id']))
+        owner._append_audit('B2_PRIMARY_ASSOCIATION',request['case_id'],prior['subject_id'],dict(binding_id=prior['binding_id'],revision=revision,source_ref=reference,authorization_ref=auth))
+    return request['payload']['request_id']
 
 
 def capabilities():
@@ -129,7 +197,7 @@ def validate(request,public_key,key_id,now):
         if date.fromisoformat(payload['as_of_date']).isoformat()!=payload['as_of_date'] or date.fromisoformat(payload['as_of_date']).year!=int(request['tax_year']):raise ValueError('B2 read date')
     else:
         if op not in MUTATION_OPERATIONS:raise PermissionError('B2 mutation operation')
-        fields=REL_PAYLOAD if op in RELATIONSHIPS else PAYLOADS[op]
+        fields=PRIMARY_PAYLOAD if op=='PRIMARY_ASSOCIATION' else REL_PAYLOAD if op in RELATIONSHIPS else PAYLOADS[op]
         if stage in {'GET_TRANSACTION','ABORT_PREPARED'}:exact(payload,{'original_request_digest'});digest(payload['original_request_digest'])
         elif stage=='FINALIZE_MUTATION':exact(payload,{'local_receipt_digest'});digest(payload['local_receipt_digest'])
         else:
@@ -137,7 +205,7 @@ def validate(request,public_key,key_id,now):
             for k,v in payload.items():
                 if k=='evidence_refs':refs(v,1)
                 else:text(v,k=='valid_to_exclusive')
-            for k in ('identity_record_ref','expected_record_digest','prior_binding_ref','replacement_binding_ref','fact_envelope_ref','owner_input_digest','relationship_ref'):
+            for k in ('identity_record_ref','expected_record_digest','prior_binding_ref','replacement_binding_ref','fact_envelope_ref','owner_input_digest','relationship_ref','association_ref'):
                 if k in payload:digest(payload[k])
     proof=request['kernel_proof'];exact(proof,PROOF)
     if proof['authorization_state_version']=='B2_RECOVERY/1' and stage not in {'GET_TRANSACTION','ABORT_PREPARED','FINALIZE_MUTATION'}:raise PermissionError('B2 recovery cannot authorize new work')
@@ -228,6 +296,7 @@ def issue(kernel,*,deployment_id,manifest_id,task_id,run_id,case_id,tax_year,ope
             grant=json.loads(manifest['payload_json'])
             if not capability or not kernel.permission_decision(manifest_id,capability,case_id=case_id,tax_year=tax_year,run_id=run_id).allowed:raise PermissionDenied('B2 capability denied')
             if len(authorization_references)!=1 or authorization_references[0] not in grant['inputs']:raise PermissionDenied('B2 authorization input denied')
+        if operation=='PRIMARY_ASSOCIATION' and not control_recovery and not kernel.permission_decision(manifest_id,'identity_update',case_id=case_id,tax_year=tax_year,run_id=run_id).allowed:raise PermissionDenied('primary association update permission required')
         if message_type in {'PREPARE_MUTATION','COMMIT_MUTATION'}:
             from agent_lab.owner_identity_broker import revalidate_mutation_approval
             revalidate_mutation_approval(kernel,deployment_id=deployment_id,reference=authorization_references[0],

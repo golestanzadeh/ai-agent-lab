@@ -212,6 +212,11 @@ def domain_result(connection,operation,case_id,tax_year,object_id):
             for revision in (row["revision"]-1,row["revision"]):add("case_party_role_history",{"binding_id":object_id,"revision":revision})
     elif operation=="BIND_FACT":add("subject_fact_binding",{"request_id":object_id})
     elif operation in {"BIND_RELATIONSHIP","CORRECT_RELATIONSHIP"}:add("subject_relationship",{"relationship_id":object_id})
+    elif operation=='PRIMARY_ASSOCIATION':
+        for item in connection.execute('SELECT binding_id,revision FROM case_party_role WHERE case_id=? ORDER BY binding_id',(case_id,)):
+            add('case_party_role',{'binding_id':item[0]})
+            if item[1]>1:
+                for rev in range(1,item[1]+1):add('case_party_role_history',{'binding_id':item[0],'revision':rev})
     else:raise ValueError("unsupported mutation result operation")
     selected.sort(key=lambda row:(row["table"].encode("utf-16-be"),C({"key":row["primary_key"]})))
     return {"profile":"identity-domain-result/1","case_id":case_id,"tax_year":tax_year,"domain_operation":operation,"rows":selected}

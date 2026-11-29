@@ -12,6 +12,7 @@
   const pendingBox = root.querySelector("#family-mutation-pending");
   const relationships = root.querySelector('#family-relationships');
   const relationshipForm = root.querySelector('#family-relationship-form');
+  const primaryForm = root.querySelector('#family-primary-form');
   const endpoint = '/family/persons?' + new URLSearchParams({case_id: root.dataset.caseId,
     tax_year: root.dataset.taxYear, run_id: root.dataset.runId});
   let action = 'create';
@@ -31,6 +32,7 @@
     add.disabled = true;
     form.hidden = true;
     relationshipForm.hidden = true;
+    if (primaryForm) primaryForm.hidden = true;
     people.replaceChildren();
     relationships.replaceChildren();
     status.textContent = fa
@@ -170,6 +172,20 @@
     }
     add.disabled = !data.writes_available || !!pendingWork.length;
     relationshipForm.hidden = !data.relationship_writes_available;
+    if (primaryForm) {
+      primaryForm.hidden = !data.primary_association_available;
+      const choices = primaryForm.elements.namedItem('binding_id');
+      choices.replaceChildren(text('option', '—'));
+      choices.options[0].value = '';
+      primaryForm.elements.namedItem('person_id').value = '';
+      for (const person of data.people) {
+        const option = text('option', (person.name || person.person_id) + ' · ' + (labels[person.role] || person.role));
+        option.value = person.binding_id;
+        option.dataset.personId = person.person_id;
+        choices.append(option);
+      }
+    }
+
     status.textContent = data.writes_available
       ? (fa ? 'اطلاعات پایدار از مسیر Kernel/Identity خوانده شد. هر تغییر به شواهد و مجوز مستقل نیاز دارد.'
         : 'Dauerhafte Daten über Kernel/Identity gelesen. Jede Änderung benötigt Belege und Autorisierung.')
@@ -215,5 +231,19 @@
       save(command, values);
     }
   });
+  if (primaryForm) {
+    primaryForm.elements.namedItem('binding_id').addEventListener('change', event => {
+      primaryForm.elements.namedItem('person_id').value = event.target.selectedOptions[0]?.dataset.personId || '';
+    });
+    primaryForm.elements.namedItem('action').addEventListener('change', event => {
+      const replacement = primaryForm.elements.namedItem('replacement_role');
+      replacement.required = event.target.value === 'REMOVE' || event.target.value === 'REASSIGN';
+      if (event.target.value === 'CREATE') replacement.value = '';
+    });
+    primaryForm.addEventListener('submit', event => {
+      event.preventDefault();
+      if (primaryForm.reportValidity()) save('primary_association', Object.fromEntries(new FormData(primaryForm)));
+    });
+  }
   loadPending().then(() => load()).catch(unavailable);
 })();

@@ -125,6 +125,7 @@ class LocalFamilyRuntime(FamilyIdentityGateway):
         ident=uuid4().hex;task_id='TASK-B2-'+ident;manifest_id='MAN-B2-'+ident
         if callable(inputs):inputs=inputs(task_id,manifest_id)
         work=dict(schema_version=1,task_id=task_id,parent_task_id=None,objective='Owner-scoped B2 '+operation,role_id='IDENTITY_ADMINISTRATION_AGENT',actor_instance_id='B2-OWNER-BROKER-'+ident,repository='golestanzadeh/ai-agent-lab',ref='c09-witness-hardening',case_context=dict(case_id=case,tax_year=year,run_id=run),inputs=inputs,expected_outputs=['B2_LOCAL_ONLY'],allowed_tools=['identity_local'],permissions=[OPERATION_CAPABILITIES[operation]],forbidden_actions=['external_transfer','submission','merge'],budget=dict(token_limit=1,tool_call_limit=8,cost_limit_usd=0.01),timeout_seconds=600,max_retries=0,acceptance_criteria=['exact scoped local receipt'],stop_conditions=['authorization denied','kill switch'],escalation_route=['HUMAN_PROJECT_OWNER'],created_at=now.isoformat(),expires_at=expiry.isoformat(),status='REGISTERED')
+        if operation=='PRIMARY_ASSOCIATION':work['permissions'].append('identity_update')
         manifest=dict(schema_version=1,manifest_id=manifest_id,role_id=work['role_id'],actor_instance_id=work['actor_instance_id'],task_id=task_id,parent_task_id=None,scope=dict(repository=work['repository'],ref=work['ref'],allowed_paths=['src/agent_lab/'],case_context=work['case_context']),inputs=inputs,expected_outputs=work['expected_outputs'],allowed_tools=work['allowed_tools'],requested_access_tiers=['A3'] if operation=='READ_FAMILY' else ['A4'],requested_capabilities=work['permissions'],forbidden_actions=work['forbidden_actions'],budget=work['budget'],timeout_seconds=600,max_retries=0,stop_conditions=work['stop_conditions'],escalation_route=work['escalation_route'],issued_at=now.isoformat(),expires_at=expiry.isoformat(),status='PROPOSED')
         self.kernel.register_task(work,gate_triggers=[]);self.kernel.register_manifest(manifest)
         if not self.kernel.validate_manifest(manifest_id).allowed:raise FamilyUnavailable('B2_MANIFEST_DENIED')
@@ -183,10 +184,11 @@ class LocalFamilyRuntime(FamilyIdentityGateway):
 
     def read(self,*args,**kwargs):
         result=super().read(*args,**kwargs)
-        result.update(relationship_writes_available=True,primary_taxpayer_binding_required=True)
+        result.update(relationship_writes_available=True,primary_taxpayer_binding_required=True,primary_association_available=True)
         return result
 
     def mutate(self,case_id,tax_year,run_id,action,values):
+        if action=='primary_association':return self.primary_association(case_id,tax_year,run_id,values)
         if action not in {'relationship','relationship_correct'}:return super().mutate(case_id,tax_year,run_id,action,values)
         from agent_lab.ipc_wire_primitives import canonical_json_bytes as C
         from agent_lab.identity_atomic_mutation import protected_json
@@ -212,3 +214,24 @@ class LocalFamilyRuntime(FamilyIdentityGateway):
             workflow=dict(owner_id=self.host.owner_id,case_id=case_id,tax_year=tax_year,run_id=run_id,action=action,input_digest=H(values),intents=[args]))
         result=self._complete(record,recovery=False)
         return {**result,'relationship_id':relationship_id,'finality':'LOCAL_ONLY'}
+
+    def primary_association(self,case,year,run,values):
+        from agent_lab.identity_local_profile import primary_changes
+        self._scope(self.read_scope(case,year,run),case,year,run)
+        with self.authority() as owner:body=primary_changes(owner,case,year,values)
+        raw=json.dumps(body,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()
+        summary=[dict(person_id=c['before']['subject_id'],binding_id=c['before']['binding_id'],from_role=c['before']['role'],to_role=c['after_role']) for c in body['changes']]
+        confirmed={**values,'changes':json.dumps(summary,sort_keys=True,separators=(',',':'),ensure_ascii=False)}
+        reference='sha256:'+hashlib.sha256(raw).hexdigest();execution={}
+        def inputs(task,manifest):
+            execution.update(operation='PRIMARY_ASSOCIATION',owner_id=self.host.owner_id,case_id=case,tax_year=str(year),subject_id=values['person_id'],input_digest=H(confirmed),deployment_id=self.deployment,store_id=self.store_id,task_id=task,manifest_id=manifest,run_id=run)
+            return [broker.authorization_reference(execution),reference]
+        task,manifest=self.grant(case,year,run,'PRIMARY_ASSOCIATION',inputs);auth=broker.authorization_reference(execution)
+        intent=broker.issue_intent(self.kernel,scope=execution,now=datetime.now(timezone.utc))
+        self.approve(self.kernel,deployment_id=self.deployment,nonce=intent['nonce'],confirmed_values=confirmed,clock=lambda:datetime.now(timezone.utc))
+        delivery=broker.approved_source_evidence(self.kernel,deployment_id=self.deployment,nonce=intent['nonce'],expected_scope=execution,now=datetime.now(timezone.utc),signing_key=self.kernel_key,key_id='B2-KERNEL-V1')
+        with self.authority() as owner:owner._mutation_source.stage(delivery=delivery,confirmed_values=confirmed,artifacts=(('PRIMARY_ASSOCIATION_EVIDENCE',raw),),now=datetime.now(timezone.utc))
+        args=dict(manifest_id=manifest,task_id=task,run_id=run,case_id=case,tax_year=year,operation='PRIMARY_ASSOCIATION',authorization_references=[auth],transaction_id='tx:v1:'+str(uuid4()),payload=dict(request_id='B2-'+uuid4().hex,subject_id=values['person_id'],association_ref=reference,evidence_refs=[reference],owner_input_digest=H(confirmed)))
+        record=self._client.family_workflow(owner_id=self.host.owner_id,case_id=case,tax_year=year,run_id=run,
+            workflow=dict(owner_id=self.host.owner_id,case_id=case,tax_year=year,run_id=run,action='primary_association',input_digest=H(values),intents=[args]))
+        return {**self._complete(record,recovery=False),'finality':'LOCAL_ONLY'}

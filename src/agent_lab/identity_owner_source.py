@@ -86,7 +86,7 @@ class CanonicalOwnerDeclarationSource(ProtectedMutationSource):
         dashboard/IPC bypass for person writes: no domain rows change here.
         """
         intent,scope,proof=self._approval(delivery,now)
-        if (H(confirmed_values)!=scope['input_digest'] or scope['operation'] not in {'REGISTER_IDENTITY','CORRECT_PERSON','BIND_PARTY','BIND_RELATIONSHIP','CORRECT_RELATIONSHIP'}):
+        if (H(confirmed_values)!=scope['input_digest'] or scope['operation'] not in {'REGISTER_IDENTITY','CORRECT_PERSON','BIND_PARTY','BIND_RELATIONSHIP','CORRECT_RELATIONSHIP','PRIMARY_ASSOCIATION'}):
             raise OwnerAssertionError('Owner source operation/input mismatch')
         case=self.owner._cases.get(scope['case_id'])
         if case is None or case.owner_id!=scope['owner_id'] or str(case.tax_period.year)!=scope['tax_year']:
@@ -94,7 +94,7 @@ class CanonicalOwnerDeclarationSource(ProtectedMutationSource):
         if type(artifacts) is not tuple or not 1<=len(artifacts)<=8:raise OwnerAssertionError('bounded Owner artifacts required')
         material=[]
         for kind,raw in artifacts:
-            if type(raw) is not bytes or not 1<=len(raw)<=65536 or kind not in {'IDENTITY_RECORD','ROLE_EVIDENCE','RELATIONSHIP_EVIDENCE'}:
+            if type(raw) is not bytes or not 1<=len(raw)<=65536 or kind not in {'IDENTITY_RECORD','ROLE_EVIDENCE','RELATIONSHIP_EVIDENCE','PRIMARY_ASSOCIATION_EVIDENCE'}:
                 raise OwnerAssertionError('bounded Owner source content required')
             from agent_lab.identity_atomic_mutation import protected_json
             value=protected_json(raw)
@@ -104,6 +104,14 @@ class CanonicalOwnerDeclarationSource(ProtectedMutationSource):
                 if (len(attrs)!=len(value['lookup_attributes']) or attrs!=wanted or value['identity_id']!=scope['subject_id'] or
                     value['name']!=wanted.get('first_name','')+' '+wanted.get('last_name','') or scope['operation']=='BIND_PARTY'):
                     raise OwnerAssertionError('record differs from Owner-confirmed values')
+            elif kind=='PRIMARY_ASSOCIATION_EVIDENCE':
+                from agent_lab.identity_local_profile import primary_changes
+                selected={k:confirmed_values[k] for k in ('action','person_id','binding_id','replacement_role')}
+                expected=primary_changes(self.owner,scope['case_id'],int(scope['tax_year']),selected)
+                summary=[dict(person_id=c['before']['subject_id'],binding_id=c['before']['binding_id'],from_role=c['before']['role'],to_role=c['after_role']) for c in expected['changes']]
+                if (scope['operation']!='PRIMARY_ASSOCIATION' or scope['subject_id']!=selected['person_id'] or value!=expected or
+                    confirmed_values.get('changes')!=_json(summary)):
+                    raise OwnerAssertionError('primary association differs from explicit confirmed bindings')
             elif kind=='RELATIONSHIP_EVIDENCE':
                 names={'relationship_id','relationship_type','case_id','tax_year','subject_a_id','subject_b_id','valid_from','valid_to_exclusive'}
                 if (scope['operation'] not in {'BIND_RELATIONSHIP','CORRECT_RELATIONSHIP'} or set(value)!=names or
@@ -147,6 +155,8 @@ class CanonicalOwnerDeclarationSource(ProtectedMutationSource):
         access still requires the existing signed read/mutation authorization.
         Explicit declaration revocation remains effective.
         """
+        primary=self._historical_primary(kind,reference,case_id,year,subject)
+        if primary is not None:return primary
         verify_storage(self.owner)
         if not self.owner._db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(TABLE,)).fetchone():return None
         rows=self.owner._db.execute('SELECT reference,payload_json FROM '+TABLE+" WHERE json_extract(payload_json,'$.intent.case_id')=? AND json_extract(payload_json,'$.intent.tax_year')=? AND json_extract(payload_json,'$.intent.subject_id')=?",(case_id,str(year),subject)).fetchall()
@@ -182,6 +192,28 @@ class CanonicalOwnerDeclarationSource(ProtectedMutationSource):
         if raw is None:return None
         # Return real verified content, never a synthetic success/authority flag.
         return MaterializedRevision(ProtectedRevision(PROVIDER,self.root_id,reference,'1'),raw)
+
+    def _historical_primary(self,kind,reference,case_id,year,subject):
+        if kind not in {'ROLE_EVIDENCE','IDENTITY_AUTHORIZATION'}:return None
+        verify_storage(self.owner)
+        column='evidence_ref' if kind=='ROLE_EVIDENCE' else 'authorization_ref'
+        current=self.owner._db.execute('SELECT binding_id,role FROM case_party_role WHERE case_id=? AND subject_id=? AND '+column+'=?',(case_id,subject,reference)).fetchall()
+        if not current or not self.owner._db.execute("SELECT 1 FROM sqlite_master WHERE name=?",(TABLE,)).fetchone():return None
+        for row in self.owner._db.execute('SELECT reference,payload_json FROM '+TABLE+" WHERE json_extract(payload_json,'$.intent.case_id')=? AND json_extract(payload_json,'$.intent.tax_year')=? AND json_extract(payload_json,'$.intent.operation')='PRIMARY_ASSOCIATION'",(case_id,str(year))):
+            data=json.loads(row['payload_json'])
+            entries=[a for a in data['artifacts'] if a['kind']=='PRIMARY_ASSOCIATION_EVIDENCE' and (a['reference']==reference or kind=='IDENTITY_AUTHORIZATION' and row['reference']==reference)]
+            if not entries:continue
+            if data['revoked']:raise OwnerAssertionError('primary association evidence revoked')
+            issued=datetime.strptime(data['intent']['issued_at'],'%Y-%m-%dT%H:%M:%S.%fZ').replace(tzinfo=timezone.utc)
+            _,scope,proof=self._approval(data['delivery'],issued)
+            if scope['owner_id']!=self.owner._cases.get(case_id).owner_id:raise OwnerAssertionError('primary Owner mismatch')
+            for entry in entries:
+                raw=base64.b64decode(entry['content'],validate=True);body=json.loads(raw)
+                if _content_digest(raw)!=entry['reference'] or (body['case_id'],body['tax_year'])!=(case_id,str(year)):raise OwnerAssertionError('primary evidence content mismatch')
+                if not any(c['before']['subject_id']==subject and any(r['binding_id']==c['before']['binding_id'] and r['role']==c['after_role'] for r in current) for c in body['changes']):continue
+                if kind=='IDENTITY_AUTHORIZATION':return _json(dict(intent=data['intent'],proof_digest=proof.proof_digest)).encode()
+                return raw
+        return None
 
     def existing_relationship_evidence(self,kind,reference,case_id,year,subject,start,end):
         if kind!='RELATIONSHIP_EVIDENCE':return None
