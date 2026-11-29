@@ -18,6 +18,16 @@ CONTRACT='ai-tax-agent.b2-local-consent/1'
 DOMAIN=b'AI-TAX-AGENT\0B2-LOCAL-CONSENT\0V1\0'
 FIELDS={'contract','profile','purpose','challenge','nonce','owner_id','deployment_id','store_id','issued_at','expires_at','verified_at'}
 
+class NativeConsentError(OwnerAssertionError):
+    """Closed, non-sensitive diagnostics; never a successful consent proof."""
+    CODES=frozenset({'B2_CONSENT_TIMEOUT','B2_CONSENT_UNAVAILABLE','B2_CONSENT_WINDOW_CLOSED',
+        'B2_CONSENT_NOT_VERIFIED','B2_CONSENT_TRANSPORT_ERROR','B2_CONSENT_RESULT_INVALID',
+        'B2_CONSENT_AUTHORIZATION_REJECTED'})
+    def __init__(self,code):
+        if code not in self.CODES:raise ValueError('closed native consent diagnostic required')
+        self.code=code
+        super().__init__(code)
+
 def public_bytes(key):
     if hasattr(key,'public_key'):key=key.public_key()
     return key.public_bytes(serialization.Encoding.DER,serialization.PublicFormat.SubjectPublicKeyInfo)
@@ -103,5 +113,8 @@ try {
     executable=os.path.join(os.environ['SystemRoot'],'System32','WindowsPowerShell','v1.0','powershell.exe')
     try:
         result=subprocess.run([executable,'-NoLogo','-NoProfile','-STA','-Command','& ([scriptblock]::Create([Console]::In.ReadToEnd()))'],input=script.encode('utf-8'),capture_output=True,timeout=180)
-    except (OSError,subprocess.TimeoutExpired):raise OwnerAssertionError('native B2 verification unavailable or timed out') from None
-    if result.returncode!=0 or result.stdout.strip()!=b'B2_NATIVE_VERIFIED':raise OwnerAssertionError('native B2 verification cancelled, unavailable or denied (exit %s)'%result.returncode)
+    except subprocess.TimeoutExpired:raise NativeConsentError('B2_CONSENT_TIMEOUT') from None
+    except OSError:raise NativeConsentError('B2_CONSENT_UNAVAILABLE') from None
+    if result.returncode!=0:
+        raise NativeConsentError({3:'B2_CONSENT_UNAVAILABLE',4:'B2_CONSENT_WINDOW_CLOSED',5:'B2_CONSENT_NOT_VERIFIED'}.get(result.returncode,'B2_CONSENT_TRANSPORT_ERROR'))
+    if result.stdout.strip()!=b'B2_NATIVE_VERIFIED':raise NativeConsentError('B2_CONSENT_RESULT_INVALID')

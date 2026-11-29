@@ -282,9 +282,25 @@ def approve_consent_native(kernel,*,deployment_id,nonce,confirmed_values,clock):
     if public_bytes(key)!=_decode(state['public_key_der']):raise OwnerAssertionError('B2 enrolled consent pin mismatch')
     message='\n'.join([intent['operation'],'Case: '+intent['case_id'],'Year: '+intent['tax_year'],'Subject: '+intent['subject_id'],'Run: '+intent['run_id'],'Task: '+intent['task_id'],'Manifest: '+intent['manifest_id'],
         json_summary(confirmed_values),'Input: '+intent['input_digest'],'Nonce: '+nonce,'Expires: '+intent['expires_at']])
-    verify_native(message)
-    proof=attestation(key,challenge=intent_challenge(intent),context=intent,verified_at=clock(),purpose='IDENTITY_INTENT')
-    return approve_intent(kernel,deployment_id=deployment_id,nonce=nonce,assertion=proof,now=clock())
+    from agent_lab.owner_identity_consent import NativeConsentError
+    def diagnostic(stage,code):
+        # Existing Kernel audit only; no private values/proof, no new authority.
+        with kernel.atomic_execution():
+            kernel._append_event('B2_OWNER_CONSENT_DIAGNOSTIC','manifest',intent['manifest_id'],
+                'OWNER_BROKER',dict(stage=stage,code=code,task_id=intent['task_id'],
+                    nonce_digest=_hash(dict(nonce=nonce))))
+    diagnostic('STARTED','NATIVE_VERIFICATION_REQUESTED')
+    try:verify_native(message)
+    except NativeConsentError as exc:
+        diagnostic('FAILED',exc.code)
+        raise
+    diagnostic('VERIFIED','NATIVE_RESULT_VERIFIED')
+    try:
+        proof=attestation(key,challenge=intent_challenge(intent),context=intent,verified_at=clock(),purpose='IDENTITY_INTENT')
+        return approve_intent(kernel,deployment_id=deployment_id,nonce=nonce,assertion=proof,now=clock())
+    except Exception:
+        diagnostic('REJECTED','B2_CONSENT_AUTHORIZATION_REJECTED')
+        raise NativeConsentError('B2_CONSENT_AUTHORIZATION_REJECTED') from None
 
 
 def json_summary(values):

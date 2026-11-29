@@ -104,6 +104,29 @@ def test_native_unavailable_timeout_and_malformed_output_denied():
         with patch('subprocess.run',return_value=result),pytest.raises(OwnerAssertionError):verify_native('Synthetic bounded request')
 
 
+def test_closed_native_diagnostics_and_audit_without_approval(tmp_path):
+    import subprocess
+    with patch('subprocess.run',side_effect=subprocess.TimeoutExpired('native',180)),pytest.raises(NativeConsentError) as error:
+        verify_native('Synthetic bounded request')
+    assert error.value.code=='B2_CONSENT_TIMEOUT'
+    for code,expected in [(3,'B2_CONSENT_UNAVAILABLE'),(4,'B2_CONSENT_WINDOW_CLOSED'),(5,'B2_CONSENT_NOT_VERIFIED'),(1,'B2_CONSENT_TRANSPORT_ERROR'),(0,'B2_CONSENT_RESULT_INVALID')]:
+        with patch('subprocess.run',return_value=SimpleNamespace(returncode=code,stdout=b'')),pytest.raises(NativeConsentError) as error:verify_native('Synthetic bounded request')
+        assert error.value.code==expected
+    host,k=runtime(tmp_path)
+    try:
+        with patch('agent_lab.owner_identity_keys.load_key',return_value=KERNEL),patch('agent_lab.owner_identity_consent.verify_native'):
+            enroll(host,k);f=LocalFamilyRuntime(host,kernel=k,kernel_key=KERNEL,identity_key=OWNER)
+            with patch('agent_lab.owner_identity_consent.verify_native',side_effect=NativeConsentError('B2_CONSENT_TIMEOUT')),pytest.raises(NativeConsentError):
+                f.resolve_intents('C1',2025,'RUN-DIAGNOSTIC','create',dict(first_name='PRIVATE_TEST_VALUE',last_name='NOT_IN_AUDIT',role='OTHER_DEPENDENT_OR_RELEVANT_PERSON'))
+            events=[json.loads(r[0]) for r in k._connection.execute("SELECT payload_json FROM audit_events WHERE event_type='B2_OWNER_CONSENT_DIAGNOSTIC' ORDER BY event_id")]
+            assert [e['stage'] for e in events]==['STARTED','FAILED']
+            assert events[-1]['code']=='B2_CONSENT_TIMEOUT'
+            assert 'PRIVATE_TEST_VALUE' not in json.dumps(events) and 'NOT_IN_AUDIT' not in json.dumps(events)
+            assert all(i['status']=='PENDING' for i in b._load(k,'B2-TEST')['intents'].values())
+            k.verify_audit_chain()
+    finally:k.close()
+
+
 def test_consent_delivery_profile_key_and_payload_substitution(tmp_path):
     from agent_lab.owner_identity_delivery import sign
     host,k=runtime(tmp_path)
