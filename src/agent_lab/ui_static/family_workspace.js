@@ -3,6 +3,12 @@
   if (!root) return;
   const fa = root.dataset.lang === 'fa-IR';
   const status = root.querySelector('#family-status');
+  if (!root.dataset.runId) {
+    status.textContent = root.dataset.lang === 'fa-IR'
+      ? 'برای این پرونده هنوز زمینهٔ اجرای مجاز ثبت نشده یا انتخاب آن مبهم است. ثبت شخص مسدود است؛ هیچ Run جدیدی ساخته نشده است.'
+      : 'Für diesen Fall fehlt ein eindeutiger gespeicherter Laufkontext. Speichern bleibt gesperrt; es wurde kein neuer Lauf angelegt.';
+    return;
+  }
   const people = root.querySelector('#family-people');
   const form = root.querySelector('#family-editor');
   const add = root.querySelector('#family-add');

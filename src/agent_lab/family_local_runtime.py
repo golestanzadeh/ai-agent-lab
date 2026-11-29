@@ -137,6 +137,25 @@ class LocalFamilyRuntime(FamilyIdentityGateway):
         task,manifest=self.grant(case,year,run,'READ_FAMILY',[ref])
         return FamilyScope(self.host.owner_id,case,year,run,task,manifest,ref,str(year)+'-12-31')
 
+    def resolve_run(self,case,year):
+        """Navigation only: reuse persisted exact-case context, never issue a run.
+
+        The returned identifier is not permission or an Owner approval. Every
+        subsequent operation still traverses the ordinary Kernel/Identity path.
+        """
+        self.ensure_ready()
+        record=self.host.registry.get(case)
+        if record is None or record.owner_id!=self.host.owner_id or record.tax_period.year!=year:
+            raise FamilyUnavailable('B2_CASE_SCOPE_DENIED')
+        if getattr(self.host,'persistence',None) is not None:
+            state=self.host.persistence.get_state(owner_id=self.host.owner_id,case_id=case,tax_year=year).state
+            if state.last_run_id:return state.last_run_id
+        if record.last_run_id:return record.last_run_id
+        state=self.kernel._identity_payload('identity_kernel_state','deployment_id',self.deployment)
+        runs={entry['workflow']['run_id'] for entry in state.get('family_workflows',{}).values()
+            if (entry['workflow']['owner_id'],entry['workflow']['case_id'],entry['workflow']['tax_year'])==(self.host.owner_id,case,year)}
+        return next(iter(runs)) if len(runs)==1 else None
+
     def resolve_intents(self,case,year,run,action,values):
         from agent_lab.ipc_wire_primitives import canonical_json_bytes as C
         now=datetime.now(timezone.utc)

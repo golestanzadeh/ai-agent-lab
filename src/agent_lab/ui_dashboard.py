@@ -319,6 +319,11 @@ def create_dashboard_app(
                 selected = None
         elif case_id is not None:
             raise HTTPException(status_code=503, detail="Verified case source unavailable")
+        if tab=='family' and selected is not None and run_id is None:
+            resolver=getattr(family_gateway,'resolve_run',None)
+            if callable(resolver):
+                try:run_id=resolver(selected.case_id,selected.tax_year)
+                except Exception:run_id=None
         detail = None
         runtime_case = None
         runtime_unavailable = False

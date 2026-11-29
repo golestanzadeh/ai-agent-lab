@@ -1,6 +1,7 @@
 {% if tab == 'family' %}
 <link rel="stylesheet" href="{{ url_for('static', path='/family_workspace.css') }}">
 <section class="panel family-workspace" data-lang="{{ lang }}" data-case-id="{{ selected.case_id if selected else '' }}" data-tax-year="{{ selected.tax_year if selected else '' }}" data-run-id="{{ run_id or '' }}">
+  {% if selected %}<p>{{ 'پرونده' if lang == 'fa-IR' else 'Fall' }}: <bdi>{{ selected.case_id }}</bdi> · {{ 'سال مالیاتی' if lang == 'fa-IR' else 'Steuerjahr' }}: {{ selected.tax_year }}</p>{% endif %}
   <div class="family-head"><div><p class="eyebrow">{{ 'مدیریت خانواده' if lang == 'fa-IR' else 'Familienverwaltung' }}</p><h2>{{ 'اشخاص و روابط خانوادگی' if lang == 'fa-IR' else 'Personen und Familienbeziehungen' }}</h2><p>{{ 'ثبت اولیه توسط مالک؛ اطلاعات مدارک فقط برای تطبیق و پیشنهاد' if lang == 'fa-IR' else 'Angaben des Eigentümers; Dokumente dienen zum Abgleich' }}</p></div><button id="family-add" type="button" disabled>+ {{ 'افزودن شخص' if lang == 'fa-IR' else 'Person hinzufügen' }}</button></div>
   <div id="family-status" class="family-alert" role="status">{{ 'در حال بررسی اتصال مجاز هویت…' if lang == 'fa-IR' else 'Autorisierte Identitätsverbindung wird geprüft…' }}</div>
   <button id="family-recover" type="button" hidden>{{ 'تکمیل خواندن قبلی' if lang == 'fa-IR' else 'Vorheriges Lesen abschließen' }}</button>
