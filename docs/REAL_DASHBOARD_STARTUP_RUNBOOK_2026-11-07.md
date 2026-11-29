@@ -74,3 +74,10 @@ For CASE-2025-0001: upload the actual spouse 2025 payroll PDF only on explicit a
 ## 9. One-line recovery command
 From PowerShell in the authorized Windows session:
 `cd C:\Users\rezag\ai-agent-lab-c09-continuation; $env:PYTHONPATH=(Join-Path (Get-Location) 'src'); python -m uvicorn agent_lab.local_case_host:app --host 127.0.0.1 --port 8766`
+
+
+## B2 Family navigation and bounded operational evidence — 2026-11-29
+
+Keep the existing owner-local launcher in section3 and canonical SQLite/DPAPI stores. Latest verified dashboard listener is1500 (PID is observational, not fixed configuration). In normal use open http://127.0.0.1:8766/?tab=cases&lang=fa-IR , choose year and the authorized case, then Family. No manual Run parameter is needed: acceptedc08bd9e resolves only existing exact-case canonical context. Missing/ambiguous context fails visibly closed and creates no Run. German switch preserves selectedcase/year/Run. Do not assume the default newest case is the intended case; selected identity/year is displayed explicitly.
+
+B2_USER_CONSENT_V1 Owner already ENROLLED_LOCAL; do not repeat enrollment, WebAuthn registration or PIN/TPM reset. Actual synthetic create/role/correct/restart and independent canonical audit/receipt reconciliation PASS. FullFamily acceptance remains pending native Primary/marriage evidence. Latest extra synthetic stage stopped B2_CONSENT_TIMEOUT with no domain mutation; never automatically retry or replay expired intents. Next is one fresh Owner-initiated second synthetic person Save in TEST-B2-2025-UCV, followed by its two exact native confirmations and reconciliation. Never apply synthetic test values to CASE-2025-0001. No real identities or Primary associations are auto-selected. External submission stays separately two-approval gated.

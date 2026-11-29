@@ -479,3 +479,8 @@ New deletion/selection features are NOT implemented or authorized. CASE-2025-000
 2026-11-22 — Family dashboard bounded inactive implementation: actual isolated HTTP/native Kernel/Identity create, correction, refresh/restart and bilingual readback demonstrated; live Owner intent/source binding and marriage creation remain blocked. Exact scope/review status: latest PROJECT_CHECKPOINT.md / OPEN_ITEMS.md entry.
 
 2026-11-22 final: Family bounded implementation independently accepted9a42a77465357b048346b697652c3ca77d2a4bdf / INACTIVE; task PARTIALLY_IMPLEMENTED. Live Owner Broker/source binding, relationship creation and annual-fact UI remain gated. Exact evidence and continuation in canonical checkpoint/open items; no operational activation.
+
+
+## B2 bounded Family core — 2026-11-29
+
+Independent BOUNDED_FAMILY_CORE_OPERATIONAL_PASS on c08bd9e: actual UCV enrollment, canonical create/role/correct/restart, seven read-only receipt/audit/baseline checks and ordinary FA/DE case-to-Family navigation. FullB2/Family remains HUMAN_REQUIRED for only outstanding synthetic Primary/marriage evidence; new second-person attempt timed out before any mutation. No real2025 data changed. Exact continuation, evidence and quota are in existing PROJECT_CHECKPOINT.md and active OI-0002 in OPEN_ITEMS.md. No re-enrollment or external custody provisioning required for this approved B2 scope.
