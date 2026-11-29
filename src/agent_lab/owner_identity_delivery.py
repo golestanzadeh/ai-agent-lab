@@ -24,7 +24,7 @@ def verify(delivery,*,kernel_public_key,key_id,deployment_id,store_id):
     if type(delivery) is not dict or set(delivery)!=FIELDS|{'signature'}:
         raise OwnerAssertionError('signed Kernel approval delivery required')
     payload={k:v for k,v in delivery.items() if k!='signature'}
-    if (payload['contract'],payload['key_id'],payload['deployment_id'],payload['store_id'])!=('ai-tax-agent.owner-approval-delivery/1',key_id,deployment_id,store_id):
+    if payload['contract'] not in {'ai-tax-agent.owner-approval-delivery/1','ai-tax-agent.owner-approval-delivery/2'} or (payload['key_id'],payload['deployment_id'],payload['store_id'])!=(key_id,deployment_id,store_id):
         raise OwnerAssertionError('Kernel approval delivery scope mismatch')
     if payload['approval_status']!='APPROVED':raise OwnerAssertionError('durable approved Kernel nonce required')
     try:

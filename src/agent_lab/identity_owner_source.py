@@ -58,18 +58,27 @@ class CanonicalOwnerDeclarationSource(ProtectedMutationSource):
             raise OwnerAssertionError('accepted exact Identity enrollment required')
         if owner._continuity_keys is None:raise OwnerAssertionError('accepted canonical Kernel key required')
 
-    def _approval(self,delivery,now):
+    def _approval(self,delivery,now,*,historical=False):
         keys=self.owner._continuity_keys
         payload=verify_delivery(delivery,kernel_public_key=keys.kernel_public_key,key_id=keys.kernel_key_id,
             deployment_id=self.deployment_id,store_id=self.root_id)
         credential=payload['owner_credential']
-        if type(credential) is not dict or set(credential)!={'owner_id','credential_id','public_key_der','enrollment_proof_digest','revoked'} or credential['revoked'] is not False:
+        local=payload['contract']=='ai-tax-agent.owner-approval-delivery/2'
+        extra={'authorization_profile'} if local else set()
+        if type(credential) is not dict or set(credential)!=extra|{'owner_id','credential_id','public_key_der','enrollment_proof_digest','revoked'} or credential['revoked'] is not False:
             raise OwnerAssertionError('accepted nonrevoked native Owner pin required')
         pin=EnrolledOwnerCredential(credential['owner_id'],base64.b64decode(credential['credential_id'],validate=True),
             base64.b64decode(credential['public_key_der'],validate=True),0)
         intent=payload['intent'];scope={k:intent[k] for k in SCOPE}
         assertion={k:base64.b64decode(v,validate=True) for k,v in payload['assertion'].items()}
-        proof=verify_owner_assertion(intent=intent,expected_scope=scope,enrollment=pin,now=now,**assertion)
+        if local:
+            from agent_lab.owner_identity_consent import PROFILE,verify,public_bytes
+            from agent_lab.owner_identity_assertion import intent_challenge
+            logical=self.owner._logical_row()
+            if credential['authorization_profile']!=PROFILE or logical.get('profile')!='B2_LOCAL_ONLY_V1' or public_bytes(keys.kernel_public_key)!=pin.public_key_der:raise OwnerAssertionError('explicit B2 pinned consent profile required')
+            proof=verify(challenge=intent_challenge(intent),context=intent,enrollment=pin,now=now,purpose='IDENTITY_INTENT',check_lease=not historical,**assertion)
+        else:
+            proof=verify_owner_assertion(intent=intent,expected_scope=scope,enrollment=pin,now=now,**assertion)
         expected=dict(contract='ai-tax-agent.owner-approval/1',intent_digest=proof.intent_digest,proof_digest=proof.proof_digest,
             scope=scope,nonce=intent['nonce'],issued_at=intent['issued_at'],expires_at=intent['expires_at'],
             execution_authorization_reference=authorization_reference(scope))
@@ -169,7 +178,7 @@ class CanonicalOwnerDeclarationSource(ProtectedMutationSource):
             if not entries:continue
             if data['revoked'] is not False:raise OwnerAssertionError('prior role declaration revoked')
             issued=datetime.strptime(data['intent']['issued_at'],'%Y-%m-%dT%H:%M:%S.%fZ').replace(tzinfo=timezone.utc)
-            _,scope,proof=self._approval(data['delivery'],issued)
+            _,scope,proof=self._approval(data['delivery'],issued,historical=True)
             if scope['operation']!='BIND_PARTY' or scope['owner_id']!=self.owner._cases.get(case_id).owner_id or proof.proof_digest!=data['proof_digest']:
                 raise OwnerAssertionError('prior role provenance mismatch')
             for entry in entries:
@@ -205,7 +214,7 @@ class CanonicalOwnerDeclarationSource(ProtectedMutationSource):
             if not entries:continue
             if data['revoked']:raise OwnerAssertionError('primary association evidence revoked')
             issued=datetime.strptime(data['intent']['issued_at'],'%Y-%m-%dT%H:%M:%S.%fZ').replace(tzinfo=timezone.utc)
-            _,scope,proof=self._approval(data['delivery'],issued)
+            _,scope,proof=self._approval(data['delivery'],issued,historical=True)
             if scope['owner_id']!=self.owner._cases.get(case_id).owner_id:raise OwnerAssertionError('primary Owner mismatch')
             for entry in entries:
                 raw=base64.b64decode(entry['content'],validate=True);body=json.loads(raw)
@@ -227,7 +236,7 @@ class CanonicalOwnerDeclarationSource(ProtectedMutationSource):
                 if entry['kind']!='RELATIONSHIP_EVIDENCE' or entry['reference']!=reference:continue
                 if data['revoked']:raise OwnerAssertionError('relationship declaration revoked')
                 issued=datetime.strptime(data['intent']['issued_at'],'%Y-%m-%dT%H:%M:%S.%fZ').replace(tzinfo=timezone.utc)
-                _,scope,_=self._approval(data['delivery'],issued)
+                _,scope,_=self._approval(data['delivery'],issued,historical=True)
                 raw=base64.b64decode(entry['content'],validate=True);body=json.loads(raw)
                 if (_content_digest(raw)!=reference or scope['subject_id']!='RELATIONSHIP:'+body['relationship_id'] or
                     scope['owner_id']!=self.owner._cases.get(case_id).owner_id or subject not in {body['subject_a_id'],body['subject_b_id']} or

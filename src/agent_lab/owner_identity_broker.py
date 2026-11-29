@@ -100,6 +100,7 @@ def enroll_native(kernel,*,owner_id,deployment_id,store_id,approval,clock,key_ro
 def _credential(state,*,counter=None):
     if state['status']!='ENROLLED_LOCAL' or state.get('revoked') is not False:
         raise OwnerAssertionError('accepted nonrevoked Owner enrollment required')
+    if state.get('authorization_profile','WEBAUTHN_UV_V1') not in {'WEBAUTHN_UV_V1','B2_USER_CONSENT_V1'}:raise OwnerAssertionError('unsupported Owner authorization profile')
     return EnrolledOwnerCredential(state['owner_id'],_decode(state['credential_id']),_decode(state['public_key_der']),
                                   state['counter'] if counter is None else counter)
 
@@ -143,6 +144,17 @@ def issue_intent(kernel,*,scope,now):
         _save(kernel,scope['deployment_id'],state)
         return intent
 
+def _verify_approval(state,item,assertion,now,*,receipt_only=False):
+    intent=item['intent'];pin=_credential(state,counter=item['counter'])
+    if state.get('authorization_profile')=='B2_USER_CONSENT_V1':
+        from agent_lab.owner_identity_consent import verify
+        return verify(challenge=intent_challenge(intent),context=intent,enrollment=pin,now=now,
+            purpose='IDENTITY_INTENT',check_lease=not receipt_only,**assertion)
+    if receipt_only:
+        return verify_challenge_assertion(challenge=intent_challenge(intent),nonce=intent['nonce'],owner_id=intent['owner_id'],enrollment=pin,**assertion)
+    return verify_owner_assertion(intent=intent,expected_scope={k:intent[k] for k in SCOPE},enrollment=pin,now=now,**assertion)
+
+
 def approve_intent(kernel,*,deployment_id,nonce,assertion,now):
     """Consume challenge and issue scoped approval in ONE Kernel SQLite commit.
 
@@ -160,13 +172,11 @@ def approve_intent(kernel,*,deployment_id,nonce,assertion,now):
             # Authenticated receipt readback, NOT another mutation authorization.
             # Its original lease/manifest can expire after the commit; returning
             # the original receipt must not mint or extend a grant.
-            proof=verify_challenge_assertion(challenge=intent_challenge(intent),nonce=nonce,owner_id=intent['owner_id'],
-                enrollment=_credential(state,counter=item['counter']),**assertion)
+            proof=_verify_approval(state,item,assertion,now,receipt_only=True)
             if not hmac.compare_digest(item['proof_digest'],proof.proof_digest):raise OwnerAssertionError('Owner nonce already consumed')
             return item['approval']
         _authorize(kernel,scope)
-        proof=verify_owner_assertion(intent=intent,expected_scope=scope,
-            enrollment=_credential(state,counter=item['counter']),now=now,**assertion)
+        proof=_verify_approval(state,item,assertion,now)
         if state['counter'] and proof.counter<=state['counter']:raise OwnerAssertionError('stale Owner counter')
         approval=dict(contract='ai-tax-agent.owner-approval/1',intent_digest=proof.intent_digest,
                       proof_digest=proof.proof_digest,scope=scope,nonce=nonce,
@@ -198,13 +208,13 @@ def approved_source_evidence(kernel,*,deployment_id,nonce,expected_scope,now,sig
         if item is None or item['status']!='APPROVED':raise OwnerAssertionError('committed Owner approval required')
         _authorize(kernel,expected_scope)
         assertion={k:_decode(v) for k,v in item['assertion'].items()}
-        verify_owner_assertion(intent=item['intent'],expected_scope=expected_scope,
-            enrollment=_credential(state,counter=item['counter']),
-            now=now+timedelta(seconds=time.monotonic()-started),**assertion)
+        if {k:item['intent'][k] for k in SCOPE}!=expected_scope:raise OwnerAssertionError('Owner export scope substitution')
+        _verify_approval(state,item,assertion,now+timedelta(seconds=time.monotonic()-started))
         from agent_lab.owner_identity_delivery import sign
         credential=dict(owner_id=state['owner_id'],credential_id=state['credential_id'],
             public_key_der=state['public_key_der'],enrollment_proof_digest=state['proof_digest'],revoked=False)
-        return sign(dict(contract='ai-tax-agent.owner-approval-delivery/1',key_id=key_id,
+        if state.get('authorization_profile')=='B2_USER_CONSENT_V1':credential['authorization_profile']=state['authorization_profile']
+        return sign(dict(contract='ai-tax-agent.owner-approval-delivery/2' if 'authorization_profile' in credential else 'ai-tax-agent.owner-approval-delivery/1',key_id=key_id,
             deployment_id=deployment_id,store_id=state['store_id'],approval_status=item['status'],approval=item['approval'],intent=item['intent'],
             assertion=item['assertion'],owner_credential=credential),signing_key)
 
@@ -218,9 +228,69 @@ def approve_native(kernel,*,deployment_id,nonce,confirmed_values,clock):
     if item is None or item['status']!='PENDING':raise OwnerAssertionError('pending Owner intent required; recover settled receipt separately')
     intent=item['intent'];_authorize(kernel,{k:intent[k] for k in SCOPE})
     if not intent['issued_at']<=_time(clock())<intent['expires_at']:raise OwnerAssertionError('Owner intent expired')
+    if state.get('authorization_profile')=='B2_USER_CONSENT_V1':
+        return approve_consent_native(kernel,deployment_id=deployment_id,nonce=nonce,confirmed_values=confirmed_values,clock=clock)
     native=WindowsHello();native.confirm_intent(intent,confirmed_values)
     assertion=native.assert_intent(intent,pin.credential_id)
     return approve_intent(kernel,deployment_id=deployment_id,nonce=nonce,assertion=assertion,now=clock())
+
+def _consent_key(kernel,state,key_root):
+    from agent_lab.owner_identity_keys import load_key
+    from agent_lab.identity_local_profile import PROFILE
+    from agent_lab.option_b_family_binding import public_ref
+    from agent_lab.c09_service_host import current_process_sid
+    if state['owner_id']!='WINDOWS-OWNER:'+current_process_sid():raise OwnerAssertionError('native Owner account mismatch')
+    local=kernel._identity_payload('identity_kernel_state','deployment_id',state['deployment_id'])
+    if local is None or local.get('profile')!=PROFILE or local['status']!='ACTIVE_LOCAL' or local['store_id']!=state['store_id'] or kernel.kill_switch_state()!='RUNNING':raise OwnerAssertionError('active B2 local deployment required')
+    key=load_key(key_root,role='kernel',owner_id=state['owner_id'])
+    if public_ref(key)!=local['artifact']['kernel_key_ref']:raise OwnerAssertionError('B2 local consent application pin mismatch')
+    return key
+
+
+def enroll_consent_native(kernel,*,owner_id,deployment_id,store_id,approval,clock,key_root):
+    from agent_lab.owner_identity_consent import PROFILE,DOMAIN,public_bytes,verify_native,attestation,verify
+    state=begin_enrollment(kernel,owner_id=owner_id,deployment_id=deployment_id,store_id=store_id,approval=approval,now=clock())
+    key=_consent_key(kernel,state,key_root)
+    verify_native('AI-Tax-Agent B2 local Owner enrollment. Reduced local software assurance, NOT WebAuthn.\nDeployment: '+deployment_id+'\nStore: '+store_id+'\nNonce: '+state['nonce']+'\nExpires: '+state['expires_at'])
+    proof=attestation(key,challenge=enrollment_challenge(state),context=state,verified_at=clock(),purpose='ENROLLMENT')
+    public=public_bytes(key);credential=EnrolledOwnerCredential(owner_id,hashlib.sha256(DOMAIN+public).digest(),public,0)
+    with kernel.atomic_execution():
+        current=_load(kernel,deployment_id)
+        if current!=state or current['status']!='PENDING':raise OwnerAssertionError('Owner enrollment changed during native confirmation')
+        _consent_key(kernel,state,key_root)
+        checked=verify(challenge=enrollment_challenge(state),context=state,enrollment=credential,now=clock(),purpose='ENROLLMENT',**proof)
+        current.update(status='ENROLLED_LOCAL',authorization_profile=PROFILE,credential_id=_encode(credential.credential_id),
+            public_key_der=_encode(public),counter=0,proof_digest=checked.proof_digest,enrollment_assertion={k:_encode(v) for k,v in proof.items()},revoked=False,intents={})
+        _save(kernel,deployment_id,current)
+        return dict(status='ENROLLED_LOCAL',authorization_profile=PROFILE)
+
+
+def approve_consent_native(kernel,*,deployment_id,nonce,confirmed_values,clock):
+    from pathlib import Path
+    import os
+    from agent_lab.owner_identity_consent import PROFILE,verify_native,attestation,public_bytes
+    state=_load(kernel,deployment_id);_credential(state)
+    if state.get('authorization_profile')!=PROFILE:raise OwnerAssertionError('explicit B2 consent enrollment required')
+    item=state['intents'].get(nonce)
+    if item is None or item['status']!='PENDING':raise OwnerAssertionError('pending B2 consent intent required')
+    intent=item['intent'];intent_challenge(intent)
+    if _hash(confirmed_values)!=intent['input_digest']:raise OwnerAssertionError('B2 confirmed input substitution')
+    _authorize(kernel,{k:intent[k] for k in SCOPE})
+    if not intent['issued_at']<=_time(clock())<intent['expires_at']:raise OwnerAssertionError('B2 consent expired')
+    root=Path(os.environ['LOCALAPPDATA'])/'AI-Tax-Agent'/'Cases'
+    key=_consent_key(kernel,state,root)
+    if public_bytes(key)!=_decode(state['public_key_der']):raise OwnerAssertionError('B2 enrolled consent pin mismatch')
+    message='\n'.join([intent['operation'],'Case: '+intent['case_id'],'Year: '+intent['tax_year'],'Subject: '+intent['subject_id'],'Run: '+intent['run_id'],'Task: '+intent['task_id'],'Manifest: '+intent['manifest_id'],
+        json_summary(confirmed_values),'Input: '+intent['input_digest'],'Nonce: '+nonce,'Expires: '+intent['expires_at']])
+    verify_native(message)
+    proof=attestation(key,challenge=intent_challenge(intent),context=intent,verified_at=clock(),purpose='IDENTITY_INTENT')
+    return approve_intent(kernel,deployment_id=deployment_id,nonce=nonce,assertion=proof,now=clock())
+
+
+def json_summary(values):
+    import json
+    return json.dumps(values,ensure_ascii=False,sort_keys=True,indent=2)
+
 
 def revalidate_mutation_approval(kernel,*,deployment_id,reference,request_scope,now):
     """Existing non-Broker authorizations remain governed by their own sources."""
@@ -269,6 +339,7 @@ def main():
     mode=parser.add_mutually_exclusive_group()
     mode.add_argument('--enroll',action='store_true')
     mode.add_argument('--initialize-b2',action='store_true')
+    parser.add_argument('--authorization-profile',choices=['webauthn','b2-user-consent'],default='webauthn')
     args=parser.parse_args()
     if args.initialize_b2:
         from agent_lab.family_local_runtime import initialize_current_owner
@@ -285,15 +356,16 @@ def main():
     database=root/'orchestrator-kernel.sqlite'
     if not database.is_file():raise OwnerAssertionError('existing canonical Kernel database required')
     contract=Path(__file__).resolve().parents[2]/'contracts'/'orchestrator'/'v1'
-    print('AI-Tax-Agent: enroll one Windows Hello Owner credential and separate local application keys.')
-    print('No taxpayer records, external submission, cloud permissions or Family activation. Windows Hello will request verification twice.')
+    print('AI-Tax-Agent: explicit Owner authorization profile:',args.authorization_profile)
+    print('No taxpayer records or submission. Complete native Windows Security confirmation; never send a PIN in chat.')
     with OrchestratorKernel(database,contract) as kernel:
         kernel._verify_identity_protocol_state()
         state=canonical_enrollment_binding(kernel)
         print('Deployment:',state['deployment_id'],'Store:',state['store_id'])
         print('Canonical Kernel:',database,'Canonical Identity:',root/'identity.sqlite')
         print('Application keys:',root/'owner-kernel-signing.dpapi',root/'owner-identity-signing.dpapi')
-        result=enroll_native(kernel,owner_id=owner,deployment_id=state['deployment_id'],store_id=state['store_id'],
+        enroll=enroll_consent_native if args.authorization_profile=='b2-user-consent' else enroll_native
+        result=enroll(kernel,owner_id=owner,deployment_id=state['deployment_id'],store_id=state['store_id'],
             approval=APPROVAL,clock=lambda:datetime.now(timezone.utc),key_root=root)
         print(result['status'])
         print('Credential enrollment only. Family remains gated by accepted source, Witness and runtime composition.')
