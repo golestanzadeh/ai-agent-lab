@@ -102,6 +102,6 @@ try {
 '''.replace('__MESSAGE__',base64.b64encode(message.encode()).decode())
     executable=os.path.join(os.environ['SystemRoot'],'System32','WindowsPowerShell','v1.0','powershell.exe')
     try:
-        result=subprocess.run([executable,'-NoLogo','-NoProfile','-STA','-Command','-'],input=script.encode('utf-8'),capture_output=True,timeout=180)
+        result=subprocess.run([executable,'-NoLogo','-NoProfile','-STA','-Command','& ([scriptblock]::Create([Console]::In.ReadToEnd()))'],input=script.encode('utf-8'),capture_output=True,timeout=180)
     except (OSError,subprocess.TimeoutExpired):raise OwnerAssertionError('native B2 verification unavailable or timed out') from None
     if result.returncode!=0 or result.stdout.strip()!=b'B2_NATIVE_VERIFIED':raise OwnerAssertionError('native B2 verification cancelled, unavailable or denied (exit %s)'%result.returncode)
