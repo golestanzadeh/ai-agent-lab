@@ -144,7 +144,10 @@ class SQLiteCasePersistence:
         elif version not in {0, 1, SCHEMA_VERSION}:
             raise CasePersistenceError("unsupported case persistence schema")
         self._verify_all()
-        self._verify_anchor()
+        try:self._verify_anchor()
+        except CasePersistenceError:
+            self._recover_archive_anchor()
+            self._verify_anchor()
 
     def close(self) -> None:
         self._db.close()
@@ -532,6 +535,8 @@ class SQLiteCasePersistence:
         allowed = {"parties_ref", "documents_ref", "evidence_ref", "facts_ref", "assumptions_ref",
                    "rules_ref", "calculations_ref", "optimization_ref", "challenges_ref",
                    "approvals_ref", "outputs_ref"}
+        if lifecycle_status == "ARCHIVED":
+            raise PermissionError("use governed synthetic case archival")
         if set(refs) - allowed or not request_id.strip() or expected_revision < 1:
             raise ValueError("invalid state mutation request")
         request = {"owner_id": owner_id, "case_id": case_id, "tax_year": tax_year,
@@ -568,6 +573,51 @@ class SQLiteCasePersistence:
                 return VersionedCaseState(updated, revision)
             except Exception:
                 self._db.rollback(); raise
+
+    def archive_synthetic_case(self, *, kernel, deployment_id, nonce, values, request_id, now):
+        """Closed internal Kernel writer; no endpoint or caller-supplied approval flag."""
+        from agent_lab.b2_case_archive import verify_authority, unresolved, PROFILE, CASE, YEAR, OP
+        if not kernel._atomic_execution_active:
+            raise PermissionError("archive must execute inside existing Kernel authority")
+        request = dict(values=values, authority_reference=request_id)
+        with self._lock:
+            self._verify_all()
+            cached = self._idempotent_result(request_id, OP, CASE, request)
+            approval = verify_authority(kernel, deployment_id, nonce, values, now=now, receipt_only=cached is not None)
+            if approval['authority_reference'] != request_id:
+                raise PermissionError("archive authorization substitution")
+            if cached is not None:
+                self._verify_anchor()
+                return cached
+            self._verify_anchor()
+            try:
+                self._db.execute("BEGIN IMMEDIATE")
+                self._authorize(values['owner_id'], CASE, YEAR)
+                record = self._db.execute("SELECT * FROM case_record WHERE case_id=?", (CASE,)).fetchone()
+                state = self._db.execute("SELECT * FROM case_state WHERE case_id=?", (CASE,)).fetchone()
+                if (record['digest'], state['digest'], str(state['revision']), record['updated_at']) != (values['record_digest'], values['state_digest'], values['state_revision'], values['record_version']):
+                    raise CaseRevisionConflict("archive canonical revisions changed")
+                local=kernel._identity_payload('identity_kernel_state','deployment_id',deployment_id)
+                if unresolved(local):
+                    raise PermissionError("unresolved Identity work blocks archive")
+                manifest=approval['scope']['manifest_id']
+                if not kernel.consume_budget(manifest,tool_calls=1).allowed:
+                    raise PermissionError("archive Kernel budget denied")
+                stamp=now.isoformat()
+                case_payload=self._case_payload(self._record(record))
+                case_payload.update(lifecycle_status='ARCHIVED',updated_at=stamp)
+                self._db.execute("UPDATE case_record SET lifecycle_status='ARCHIVED',updated_at=?,digest=? WHERE case_id=?",(stamp,self._mac(case_payload),CASE))
+                fault=getattr(self,'_archive_fault',lambda stage:None);fault('AFTER_RECORD')
+                payload=json.loads(state['payload']);payload.update(lifecycle_status='ARCHIVED',updated_at=stamp)
+                payload_json=self._canonical(payload);revision=state['revision']+1
+                self._db.execute("UPDATE case_state SET payload=?,revision=?,digest=? WHERE case_id=?",(payload_json,revision,self._mac(payload_json),CASE))
+                result=dict(profile=PROFILE,case_id=CASE,tax_year=str(YEAR),status='ARCHIVED',state_revision=str(revision),authority_reference=request_id)
+                self._record_request(request_id,OP,CASE,request,result)
+                self._audit('CASE_SYNTHETIC_ARCHIVED',CASE,self._mac(result))
+                fault('BEFORE_COMMIT');self._db.commit();fault('AFTER_COMMIT')
+                self._write_anchor();return result
+            except BaseException:
+                self._db.rollback();raise
 
     def create_run(
         self, *, owner_id: str, case_id: str, tax_year: int, run_id: str,
@@ -696,16 +746,16 @@ class SQLiteCasePersistence:
             "created_at": run.created_at.isoformat(), "updated_at": run.updated_at.isoformat(),
         }
 
-    def _authorize(self, owner_id: str, case_id: str, tax_year: int) -> None:
+    def _authorize(self, owner_id: str, case_id: str, tax_year: int, *, archived: bool = False) -> None:
         if not owner_id.strip() or not case_id.strip() or isinstance(tax_year, bool):
             raise ValueError("complete owner/case/year scope is required")
         row = self._db.execute(
-            "SELECT 1 FROM case_record c JOIN ui_case_authorization a USING(case_id) "
+            "SELECT c.lifecycle_status FROM case_record c JOIN ui_case_authorization a USING(case_id) "
             "WHERE c.case_id=? AND c.owner_id=? AND c.tax_year=? AND a.owner_id=c.owner_id",
             (case_id, owner_id, tax_year),
         ).fetchone()
-        if row is None:
-            raise PermissionError("owner/case/year scope is not authorized")
+        if row is None or (row[0] == "ARCHIVED" and not archived):
+            raise PermissionError("owner/case/year scope is not authorized or case is archived")
 
     def _idempotent_result(
         self, request_id: str, operation: str, case_id: str, request: dict,
@@ -951,6 +1001,27 @@ class SQLiteCasePersistence:
                 "SELECT count(*) FROM storage_provisioning"
             ).fetchone()[0]
         return payload
+
+    def _recover_archive_anchor(self):
+        """Only finish an authenticated one-event archive commit/anchor crash gap."""
+        try:
+            doc=json.loads(self._anchor_path.read_text(encoding='utf-8'))
+            old={k:v for k,v in doc.items() if k!='anchor_mac'}
+            if not hmac.compare_digest(doc['anchor_mac'],self._mac(old)):raise ValueError()
+            current=self._anchor_payload()
+            if set(old)!=set(current) or any(old[k]!=current[k] for k in current if k not in {'event_count','head_event_id','head_digest'}):raise ValueError()
+            tail=self._db.execute('SELECT * FROM case_audit WHERE event_id>? ORDER BY event_id',(old['head_event_id'],)).fetchall()
+            if len(tail)!=1 or current['event_count']!=old['event_count']+1:raise ValueError()
+            event=tail[0]
+            if event['action']!='CASE_SYNTHETIC_ARCHIVED' or event['case_id']!='TEST-B2-2025-UCV' or event['previous_digest']!=old['head_digest']:raise ValueError()
+            receipts=self._db.execute("SELECT result_json FROM mutation_request WHERE case_id=? AND operation='ARCHIVE_SYNTHETIC_CASE'",(event['case_id'],)).fetchall()
+            if len(receipts)!=1 or not hmac.compare_digest(event['payload_digest'],self._mac(json.loads(receipts[0][0]))):raise ValueError()
+            record=self._db.execute('SELECT lifecycle_status FROM case_record WHERE case_id=?',(event['case_id'],)).fetchone()
+            state=self._db.execute('SELECT payload FROM case_state WHERE case_id=?',(event['case_id'],)).fetchone()
+            if record[0]!='ARCHIVED' or json.loads(state[0])['lifecycle_status']!='ARCHIVED':raise ValueError()
+        except (OSError,ValueError,KeyError,TypeError) as exc:
+            raise CasePersistenceError('archive anchor recovery evidence mismatch') from exc
+        self._write_anchor()
 
     def _write_anchor(self, *, schema_version: int | None = None) -> None:
         import os

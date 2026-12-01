@@ -86,6 +86,8 @@ class LocalFamilyRuntime(FamilyIdentityGateway):
         if state.get('profile')!=PROFILE:raise FamilyUnavailable('B2_PROFILE_REQUIRED')
         self.approve=approve or broker.approve_native
         self.ensure_ready()
+        if getattr(host,'persistence',None) is not None:
+            self.kernel._case_scope_guard=lambda case,year: host.persistence.get_state(owner_id=host.owner_id,case_id=case,tax_year=year)
         client=LocalKernelIdentityServiceClient(self.kernel,deployment_id=self.deployment,authority_factory=self.authority,
             signing_key=self.kernel_key,key_id='B2-KERNEL-V1')
         super().__init__(cases=host.registry,owner_id=host.owner_id,client=client,read_scope=self.read_scope,resolve_intents=self.resolve_intents)
@@ -117,8 +119,10 @@ class LocalFamilyRuntime(FamilyIdentityGateway):
     def grant(self,case,year,run,operation,inputs):
         """Narrow role-private task issuance; mutation still needs native proof."""
         from agent_lab.identity_local_profile import capabilities
-        OPERATION_CAPABILITIES=capabilities()
+        OPERATION_CAPABILITIES={**capabilities(),'ARCHIVE_SYNTHETIC_CASE':'archive_synthetic_case'}
         self.ensure_ready()
+        if getattr(self.host,'persistence',None) is not None:
+            self.host.persistence.get_state(owner_id=self.host.owner_id,case_id=case,tax_year=year)
         record=self.host.registry.get(case)
         if record is None or record.owner_id!=self.host.owner_id or record.tax_period.year!=year or not run:raise FamilyUnavailable('B2_CASE_SCOPE_DENIED')
         now=datetime.now(timezone.utc);expiry=now+timedelta(minutes=10)
@@ -144,6 +148,8 @@ class LocalFamilyRuntime(FamilyIdentityGateway):
         subsequent operation still traverses the ordinary Kernel/Identity path.
         """
         self.ensure_ready()
+        if getattr(self.host,'persistence',None) is not None:
+            self.host.persistence.get_state(owner_id=self.host.owner_id,case_id=case,tax_year=year)
         record=self.host.registry.get(case)
         if record is None or record.owner_id!=self.host.owner_id or record.tax_period.year!=year:
             raise FamilyUnavailable('B2_CASE_SCOPE_DENIED')

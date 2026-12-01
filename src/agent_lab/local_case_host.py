@@ -127,7 +127,7 @@ class LocalCaseHost:
                 return ()
             runtime = self.persistence.load_runtime(owner_id=self.owner_id, allowed_case_ids=ids)
             return tuple(DashboardCase(r.case_id, r.tax_period.year, r.lifecycle_status.value)
-                         for r in runtime.registry.all_records())
+                         for r in runtime.registry.all_records() if r.lifecycle_status.value!='ARCHIVED')
 
     def preview_empty_case_deletion(self, case_id: str, tax_year: int):
         from agent_lab.empty_case_preflight import inspect_empty_case

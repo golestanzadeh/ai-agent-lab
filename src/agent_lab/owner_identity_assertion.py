@@ -23,7 +23,7 @@ DOMAIN = b"AI-TAX-AGENT\0OWNER-IDENTITY-INTENT\0"
 P256_ORDER = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
 RP_ID = "localhost"
 ORIGIN = "http://localhost:8766"
-OPERATIONS = frozenset({"REGISTER_IDENTITY", "CORRECT_PERSON", "BIND_PARTY", "CORRECT_PARTY_ROLE", "BIND_FACT", "BIND_RELATIONSHIP", "CORRECT_RELATIONSHIP", "PRIMARY_ASSOCIATION"})
+OPERATIONS = frozenset({"REGISTER_IDENTITY", "CORRECT_PERSON", "BIND_PARTY", "CORRECT_PARTY_ROLE", "BIND_FACT", "BIND_RELATIONSHIP", "CORRECT_RELATIONSHIP", "PRIMARY_ASSOCIATION", "ARCHIVE_SYNTHETIC_CASE"})
 FIELDS = frozenset("contract operation owner_id case_id tax_year subject_id input_digest deployment_id store_id task_id manifest_id run_id nonce issued_at expires_at".split())
 SCOPE = FIELDS - {"contract", "nonce", "issued_at", "expires_at"}
 

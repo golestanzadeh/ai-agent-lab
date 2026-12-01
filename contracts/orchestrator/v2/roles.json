@@ -1,5 +1,6 @@
 {
   "schema_version": 1,
+  "amendment_id": "B2_SYNTHETIC_CASE_ARCHIVE_V1",
   "catalog_id": "AGENT_ROLE_CATALOG_V1",
   "permanent_role_count": 21,
   "template_role_count": 3,
@@ -13,7 +14,7 @@
       "default_access_tiers": ["A3", "A4"],
       "can_block": true,
       "requires_independent_review": true,
-      "capabilities": ["identity_create", "identity_read", "identity_update", "identity_status_transition", "case_party_bind", "subject_fact_bind"],
+      "capabilities": ["identity_create", "identity_read", "identity_update", "identity_status_transition", "archive_synthetic_case", "case_party_bind", "subject_fact_bind"],
       "forbidden_actions": ["infer_identity_from_name", "cross_case_access", "bypass_evidence_authority", "external_transfer"]
     },
     {

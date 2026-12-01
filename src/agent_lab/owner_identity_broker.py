@@ -111,6 +111,10 @@ def _authorize(kernel,scope):
     state=kernel._identity_payload('identity_kernel_state','deployment_id',scope['deployment_id'])
     from agent_lab.identity_local_profile import PROFILE,capabilities
     if state is not None and state.get('profile')==PROFILE:OPERATION_CAPABILITIES=capabilities()
+    if scope['operation']=='ARCHIVE_SYNTHETIC_CASE':
+        if (scope['case_id'],scope['tax_year'],scope['subject_id'])!=('TEST-B2-2025-UCV','2025','TEST-B2-2025-UCV') or state is None or state.get('profile')!=PROFILE:
+            raise OwnerAssertionError('bounded synthetic archive scope required')
+        OPERATION_CAPABILITIES={**OPERATION_CAPABILITIES,'ARCHIVE_SYNTHETIC_CASE':'archive_synthetic_case'}
     capability=OPERATION_CAPABILITIES.get(scope['operation'])
     if capability is None or not kernel.permission_decision(scope['manifest_id'],capability,
         case_id=scope['case_id'],tax_year=int(scope['tax_year']),run_id=scope['run_id']).allowed:

@@ -22,6 +22,7 @@ ACCEPTED_O2_COMMIT = "382a140e42496ad9edd92dc2016cfde51d091575"
 ACCEPTED_MILESTONE_AUTHORITY = "ORCH-CONT-20260927-001"
 ACCEPTED_CONTRACT_DIGEST = "sha256:63574e753fddae774f7dcb9464814f7c26dc76f8f145883c35db86c332c0b419"
 IDENTITY_CONTRACT_DIGEST = "sha256:117df18b2163da5590c3b69eae92c7048a8761e4069ff069856ae0233e68454d"
+B2_ARCHIVE_CONTRACT_DIGEST = "sha256:4369b3cfb0210ea8673d153f96dea3653cdf43d8606a4917ee25ec16887ea9d6"
 CONTRACT_FILES = (
     "contract-set.json",
     "roles.json",
@@ -257,7 +258,9 @@ class OrchestratorKernel:
             CONTRACT_SET_ID: ACCEPTED_CONTRACT_DIGEST,
             IDENTITY_CONTRACT_SET_ID: IDENTITY_CONTRACT_DIGEST,
         }[contract_set_id]
-        if _digest(loaded) != expected_digest:
+        accepted_digests={expected_digest}
+        if contract_set_id==IDENTITY_CONTRACT_SET_ID:accepted_digests.add(B2_ARCHIVE_CONTRACT_DIGEST)
+        if _digest(loaded) not in accepted_digests:
             raise ContractError(
                 f"contract set does not match accepted O2 base {ACCEPTED_O2_COMMIT} "
                 f"and milestone authority {ACCEPTED_MILESTONE_AUTHORITY}"
@@ -1373,6 +1376,10 @@ class OrchestratorKernel:
             except StateTransitionError:
                 pass
             return KernelDecision(False, "DENY", "manifest has expired")
+        guard=getattr(self,'_case_scope_guard',None)
+        if guard is not None and case_id is not None and capability!='archive_synthetic_case':
+            try:guard(case_id,tax_year)
+            except PermissionError:return KernelDecision(False,'DENY','case is outside active operational scope')
         if capability not in self.capabilities:
             return KernelDecision(False, "DENY", "unknown capability")
         capability_contract = self.capabilities[capability]
@@ -2004,6 +2011,8 @@ class OrchestratorKernel:
             or context != {"case_id": case_id, "tax_year": tax_year, "run_id": run_id}
         ):
             raise PermissionDenied("identity continuity context is not authorized")
+        guard=getattr(self,'_case_scope_guard',None)
+        if guard is not None and operation!='ARCHIVE_SYNTHETIC_CASE':guard(case_id,tax_year)
         return row
 
     def initialize_identity_continuity(

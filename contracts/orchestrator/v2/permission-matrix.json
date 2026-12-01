@@ -1,5 +1,6 @@
 {
   "schema_version": 1,
+  "amendment_id": "B2_SYNTHETIC_CASE_ARCHIVE_V1",
   "matrix_id": "PERMISSION_MATRIX_V2",
   "default_outcome": "DENY",
   "tiers": {
@@ -47,6 +48,7 @@
     "identity_read": {"maximum_tier": "A3", "case_run_required": true},
     "identity_enrollment_status": {"maximum_tier": "A6", "human_gate_required": true, "no_standing_agent_permission": true, "bootstrap_only": true},
     "identity_update": {"maximum_tier": "A4", "case_run_required": true},
+    "archive_synthetic_case": {"maximum_tier": "A4", "case_run_required": true},
     "identity_status_transition": {"maximum_tier": "A4", "case_run_required": true},
     "case_party_bind": {"maximum_tier": "A4", "case_run_required": true},
     "subject_fact_bind": {"maximum_tier": "A4", "case_run_required": true},
