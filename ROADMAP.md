@@ -298,3 +298,6 @@ Owner-authorized recovery increment (2026-11-09): case_analysis_diagnostics.py, 
 
 
 B2 Owner-approved local-profile implementation adds src/agent_lab/identity_local_profile.py (profile functions on existing Kernel/Identity authorities), src/agent_lab/family_local_runtime.py (existing component composition), and focused tests test_identity_b2_local.py/test_family_b2_runtime.py. These are implemented candidates, not parallel infrastructure or operational acceptance. Exact review/live enrollment pending.
+
+
+2026-12-01 bounded B2_SYNTHETIC_CASE_ARCHIVE_V1: src/agent_lab/b2_case_archive.py and focused test_b2_case_archive.py implemented and independently accepted at44a0fdc; existing providers only. Actual UCV/archive and realcase readiness verification next; no new lifecycle framework or real-person creation.

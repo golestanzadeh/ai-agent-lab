@@ -487,3 +487,6 @@ Independent BOUNDED_FAMILY_CORE_OPERATIONAL_PASS on c08bd9e: actual UCV enrollme
 
 
 B2 marriage recovery2026-11-29: accepted a8057d8, failed workflow TERMINAL_ABORTED with history intact; actual dashboard200/two original synthetic persons/pending0, no logical/domain/auth consumption change. READY_FOR_OWNER_MARRIAGE_TEST; not fullmarriage acceptance. See canonical checkpoint/openitems.
+
+
+2026-12-01: B2_ACCEPTED / FAMILY_OPERATIONAL_PASS in its approved local synthetic scope after final independent canonical reconciliation. Archive delta44a0fdc independently PASS,7focusedtests; live archive requires fresh Owner UCV. Existing checkpoint/openitems contain exact evidence and continuation; older marriage-pending statements above are historical.
