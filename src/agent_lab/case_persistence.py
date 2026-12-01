@@ -586,6 +586,13 @@ class SQLiteCasePersistence:
             approval = verify_authority(kernel, deployment_id, nonce, values, now=now, receipt_only=cached is not None)
             if approval['authority_reference'] != request_id:
                 raise PermissionError("archive authorization substitution")
+            marker=kernel._identity_payload('identity_kernel_state','deployment_id','b2-archive:v1:'+CASE)
+            if (marker is None or marker.get('status') not in {'PENDING','ARCHIVED'} or marker.get('budget_reserved') is not True
+                    or marker.get('authority_reference')!=request_id or marker.get('values')!=values
+                    or marker.get('nonce')!=nonce or marker.get('manifest_id')!=approval['scope']['manifest_id']):
+                raise PermissionError("durable exact Kernel archive reservation required")
+            budget=kernel._connection.execute('SELECT tool_calls_used FROM budget_usage WHERE manifest_id=?',(marker['manifest_id'],)).fetchone()
+            if budget is None or budget[0]!=1:raise PermissionError("archive budget reservation integrity failure")
             if cached is not None:
                 self._verify_anchor()
                 return cached
@@ -600,9 +607,6 @@ class SQLiteCasePersistence:
                 local=kernel._identity_payload('identity_kernel_state','deployment_id',deployment_id)
                 if unresolved(local):
                     raise PermissionError("unresolved Identity work blocks archive")
-                manifest=approval['scope']['manifest_id']
-                if not kernel.consume_budget(manifest,tool_calls=1).allowed:
-                    raise PermissionError("archive Kernel budget denied")
                 stamp=now.isoformat()
                 case_payload=self._case_payload(self._record(record))
                 case_payload.update(lifecycle_status='ARCHIVED',updated_at=stamp)

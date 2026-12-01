@@ -27,6 +27,11 @@ def setup(tmp_path):
         yield host,k,f,native
     k.close();store.close()
 
+def budget(f):
+    marker=f.kernel._identity_payload('identity_kernel_state','deployment_id','b2-archive:v1:'+CASE)
+    return f.kernel._connection.execute('SELECT tool_calls_used FROM budget_usage WHERE manifest_id=?',(marker['manifest_id'],)).fetchone()[0]
+
+
 def approve(f,intent,values):
     return f.approve(f.kernel,deployment_id=f.deployment,nonce=intent['nonce'],confirmed_values=values,clock=lambda:datetime.now(timezone.utc))
 
@@ -35,7 +40,7 @@ def test_archive_atomic_persistent_navigation_and_preservation(setup,tmp_path):
     real=[tuple(r) for r in p._db.execute("SELECT * FROM case_record WHERE case_id<>? ORDER BY case_id",(CASE,))]
     identity=(tmp_path/'identity.sqlite').read_bytes()
     intent,values=begin(f);approve(f,intent,values);result=execute(f)
-    assert result['status']=='ARCHIVED' and native.call_count==2
+    assert result['status']=='ARCHIVED' and native.call_count==2 and budget(f)==1
     assert p._db.execute('SELECT lifecycle_status FROM case_record WHERE case_id=?',(CASE,)).fetchone()[0]=='ARCHIVED'
     assert json.loads(p._db.execute('SELECT payload FROM case_state WHERE case_id=?',(CASE,)).fetchone()[0])['lifecycle_status']=='ARCHIVED'
     assert real==[tuple(r) for r in p._db.execute("SELECT * FROM case_record WHERE case_id<>? ORDER BY case_id",(CASE,))]
@@ -44,7 +49,7 @@ def test_archive_atomic_persistent_navigation_and_preservation(setup,tmp_path):
     for action in [lambda:f.read(CASE,YEAR,'RUN-B2-UCV-OPERATIONAL'),lambda:p.mutate_state(owner_id=host.owner_id,case_id=CASE,tax_year=YEAR,request_id='REOPEN',expected_revision=2,lifecycle_status='ACTIVE'),lambda:f.resolve_run(CASE,YEAR)]:
         with pytest.raises(PermissionError):action()
     events=p._db.execute('SELECT count(*) FROM case_audit').fetchone()[0]
-    assert execute(f)==result and p._db.execute('SELECT count(*) FROM case_audit').fetchone()[0]==events
+    assert execute(f)==result and budget(f)==1 and p._db.execute('SELECT count(*) FROM case_audit').fetchone()[0]==events
     p.close();host.persistence=SQLiteCasePersistence(tmp_path/'cases.sqlite',integrity_key=KEY)
     assert execute(f)==result
     # Dashboard consumes canonical active-case projection, with no synthetic fallback.
@@ -65,14 +70,17 @@ def test_archive_crash_atomicity_and_exact_recovery(setup,tmp_path,boundary):
         if stage==boundary:raise RuntimeError('injected '+stage)
     p._archive_fault=fault
     with pytest.raises(RuntimeError):execute(f)
+    assert budget(f)==1
     if boundary!='AFTER_COMMIT':
         assert preview(p,host.owner_id)==values
     p.close();host.persistence=SQLiteCasePersistence(tmp_path/'cases.sqlite',integrity_key=KEY)
-    result=execute(f);assert result['status']=='ARCHIVED'
+    k.close();k=OrchestratorKernel(tmp_path/'kernel.sqlite',CONTRACT_ROOT.parent/'v2')
+    f.kernel=k
+    result=execute(f);assert result['status']=='ARCHIVED' and budget(f)==1
     host.persistence._verify_all();host.persistence._verify_anchor()
     assert host.persistence._db.execute("SELECT count(*) FROM case_audit WHERE action='CASE_SYNTHETIC_ARCHIVED'").fetchone()[0]==1
-    assert execute(f)==result
-    host.persistence.close()
+    assert execute(f)==result and budget(f)==1
+    k.close();host.persistence.close()
 
 def test_archive_denies_scope_authority_expiry_revocation_and_revision(setup):
     host,k,f,native=setup;p=host.persistence

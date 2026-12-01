@@ -66,18 +66,28 @@ def begin(family):
 def execute(family,*,clock=lambda:datetime.now(timezone.utc)):
     """Resume exact durable command; never repeat native approval automatically."""
     key='b2-archive:v1:'+CASE
-    command=family.kernel._identity_payload('identity_kernel_state','deployment_id',key)
-    if command is None:raise OwnerAssertionError('original archive command required')
+    # Reserve the bounded call in the Kernel FIRST, in its own durable commit.
+    # The Case commit cannot roll this budget back; retries reuse the marker.
+    with family.host.persistence._lock, family.kernel.atomic_execution():
+        command=family.kernel._identity_payload('identity_kernel_state','deployment_id',key)
+        if command is None:raise OwnerAssertionError('original archive command required')
+        if command['status']=='AWAITING_OWNER':
+            approval=verify_authority(family.kernel,family.deployment,command['nonce'],command['values'],now=clock())
+            if not family.kernel.consume_budget(approval['scope']['manifest_id'],tool_calls=1).allowed:
+                raise OwnerAssertionError('archive Kernel budget denied')
+            command.update(status='PENDING',authority_reference=approval['authority_reference'],budget_reserved=True,
+                manifest_id=approval['scope']['manifest_id'])
+            family.kernel._store_identity_payload('identity_kernel_state','deployment_id',key,command)
     values=command['values'];nonce=command['nonce']
     with family.host.persistence._lock, family.kernel.atomic_execution():
+        command=family.kernel._identity_payload('identity_kernel_state','deployment_id',key)
         approval=verify_authority(family.kernel,family.deployment,nonce,values,now=clock(),receipt_only=True)
-        request_id=approval['authority_reference']
         result=family.host.persistence.archive_synthetic_case(kernel=family.kernel,deployment_id=family.deployment,
-            nonce=nonce,values=values,request_id=request_id,now=clock())
+            nonce=nonce,values=values,request_id=approval['authority_reference'],now=clock())
         if command['status']=='ARCHIVED':return result
         command.update(status='ARCHIVED',result=result)
         family.kernel._store_identity_payload('identity_kernel_state','deployment_id',key,command)
-        family.kernel._append_event('B2_SYNTHETIC_CASE_ARCHIVED','CASE',CASE,'OWNER_BROKER',dict(request_id=request_id,result_digest=broker._hash(result)))
+        family.kernel._append_event('B2_SYNTHETIC_CASE_ARCHIVED','CASE',CASE,'OWNER_BROKER',dict(request_id=approval['authority_reference'],result_digest=broker._hash(result)))
         return result
 
 def main():
