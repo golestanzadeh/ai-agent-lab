@@ -1,3 +1,9 @@
+## Phase 4 Result review and integration — 2026-12-03
+
+**CANDIDATE / NOT DEPLOYED / NOT OPERATIONALLY ACCEPTED.** Exact base `a97f97b9a3c2a5c3f9560478cfa1a3cb83c1f9b4`. See the matching `PROJECT_CHECKPOINT.md` entry for changed files, replay evidence, exact scope and test commands via the handoff. The proposed Result binding is read-only and partial; it does not authorize or certify calculation, tax/refund, protected operations or publication. Six Chromium tests passed against synthetic browser inputs and six on the local-hide replay; 39 focused Dashboard/projection/documentation tests passed. No live evidence loaded. All active rows remain open.
+
+Next gates: supervisor independently reviews the exact candidate and patch; on a separately authorized integration, preserve all Windows dirty work (especially the two hidden Analysis sections and Owner per-document view), then Owner validates the merged app in fa-IR/de-DE using only the reviewed-result read. No CASE/NORMAL, provider or retry command is part of this verification. Unresolved Phase 4 attribution/evidence, deterministic whole-case calculation, formal acceptance/publication and external submission remain separate. B2, Family, archive, OI/security controls and prior analysis retain their existing scope.
+
 ## Owner-approved Toyota execution strategy — 2026-11-18
 
 Decision record: `docs/F07_TOYOTA_EXECUTION_DECISION_20261118.md`. Three strictly sequential packages: (1) accepted F07 atomic Identity write/recovery implementation and independent exact-SHA review; (2) separately Owner-gated operational service/source/enrollment activation; (3) real Family dashboard persistence and restart proof. No bypass, parallel storage, new orchestrator, implicit activation or duplicated checkpoint. Next action is Package 1 after fresh authenticated Limit Guard admission. Existing uncommitted UI/auth changes remain untouched.

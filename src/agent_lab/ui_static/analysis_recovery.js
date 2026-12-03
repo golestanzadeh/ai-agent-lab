@@ -31,21 +31,6 @@
   fetch('/cases/analysis/verified-results?'+new URLSearchParams(scope),{cache:'no-store',credentials:'same-origin'}).then(r=>{if(!r.ok)throw Error();return r.json();}).then(value=>{
     if(value.case_id!==scope.case_id||String(value.tax_year)!==scope.tax_year)throw Error();
     if(!value.result){verified.append(node('p',fa?'نتیجهٔ تجمیعی تأییدشده هنوز وارد نشده است.':'Noch kein verifiziertes Gesamtergebnis importiert.'));return;}
-    const p=value.result.payload;
-    verified.append(node('h3',fa?'نتایج مستند CSV و محاسبات جزئی':'Belegte CSV-Ergebnisse und Teilberechnungen'));
-    verified.append(node('p',fa?'ارقام مستند و راستی‌آزمایی‌شده؛ درآمد مشمول مالیات یا استرداد نهایی نیست.':'Belegte, verifizierte Teilbeträge; kein endgültiges zu versteuerndes Einkommen oder Erstattungsbetrag.'));
-    verified.append(node('p',`CSV: ${p.csv.status} | ${p.csv.row_count} | +${p.csv.credits} / -${p.csv.debits} EUR | ${p.csv.net} EUR`));
-    const labels={employment_gross_from_this_certificate:fa?'ناخالص گواهی حقوق':'Brutto laut Bescheinigung',employee_expense_allowance_2025:fa?'کسر مقطوع شغلی':'Arbeitnehmer-Pauschbetrag',employment_income_component_using_allowance:fa?'مؤلفهٔ درآمد شغلی؛ نه درآمد مشمول مالیات کل':'Einkünfteanteil aus Arbeit; nicht gesamtes z.v.E.',employee_social_contributions_document_total:fa?'جمع پرداخت‌های بیمه؛ نه کسر قطعی':'Bescheinigte Sozialbeiträge; kein bestätigter Abzug',wage_tax_withheld:fa?'مالیات حقوق کسرشده':'Einbehaltene Lohnsteuer'};
-    for(const [k,v] of Object.entries(p.subtotals))if(typeof v==='string')verified.append(node('p',`${labels[k]||k}: ${v} EUR`));
-    const conditional=document.createElement('details');conditional.append(node('summary',fa?'ارقام مشروط؛ هنوز پذیرفته نشده':'Bedingte Beträge; noch nicht akzeptiert'));
-    const conditionalLabels={school_deduction_if_2025eligibility_and_child_attribution_proved:fa?'شهریه؛ مشروط به شرایط مدرسه و فرزند':'Schulgeld; Schul- und Kindvoraussetzungen offen',section35a_potential_credit_if_year_payment_and_eligibility_proved:fa?'اعتبار خدمات خانه؛ سال و شرایط هنوز باز':'Haushaltsnahe Steuerermäßigung; Jahr und Voraussetzungen offen',total_pension_basic_health_care_if_conditions_hold:fa?'بازنشستگی/درمان/مراقبت؛ برآورد مشروط':'Altersvorsorge/Kranken-/Pflegeversicherung; bedingte Berechnung'};
-    for(const [k,v] of Object.entries(p.conditional))conditional.append(node('p',`${conditionalLabels[k]||k}: ${String(v)}`));verified.append(conditional);
-    const links=document.createElement('details');links.append(node('summary',(fa?'پیوندهای سند و بانک: ':'Dokument-Bank-Verknüpfungen: ')+p.links.length));
-    for(const l of p.links)links.append(node('p',`${l.document_id} | ${l.page} | ${l.row_id} | ${l.amount} EUR`));verified.append(links);
-    const spouseLabels={source_months:fa?'ماه‌های سند':'Belegmonate',zv_brutto_year_to_date:fa?'ZV-Brutto تجمعی فیش دسامبر؛ نه ناخالص مالیاتی تأییدشده':'ZV-Brutto kumuliert laut Dezember; kein bestätigtes Steuerbrutto',bank_credits_2025:fa?'جمع واریزهای واقعی بانک':'Summe tatsächlicher Bankgutschriften',bank_payment_count:fa?'تعداد واریزهای واقعی':'Anzahl tatsächlicher Zahlungen',tax_status:fa?'وضعیت مالیاتی؛ هنوز نهایی نیست':'Steuerstatus; noch nicht abschließend'};
-    if(p.spouse_payroll){verified.append(node('h4',fa?'شواهد فیش همسر؛ بدون برون‌یابی، نه پذیرش مالیات نهایی':'Gehaltsbelege der Eheperson; ohne Hochrechnung, keine abschließende Steuerakzeptanz'));for(const [k,v] of Object.entries(p.spouse_payroll))verified.append(node('p',`${spouseLabels[k]||k}: ${String(v)}`));}
-    verified.append(node('h4',fa?'سؤالات و شواهد باقی‌مانده':'Offene Fragen und Nachweise'));
-    for(const q of p.questions)verified.append(node('p',typeof q==='string'?q:q[panel.dataset.lang]));
-    verified.append(node('p',value.result.run_id));
+    return import('./result_projection.js').then(({renderProjection})=>renderProjection(verified,value.result,panel.dataset.lang));
   }).catch(()=>verified.append(node('p',fa?'خواندن نتیجهٔ تجمیعیِ تأییدشده ممکن نیست؛ دادهٔ جایگزین نمایش داده نمی‌شود.':'Verifiziertes Gesamtergebnis nicht verfügbar; keine Ersatzdaten.')));
 })();

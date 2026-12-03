@@ -1,4 +1,8 @@
+{% set real_result = tab == 'result' and not test_mode %}
 {% set page = t.pages[tab] %}
+{% if real_result %}
+{% set page = ('نتیجهٔ پرونده', 'نمایش فقط‌خواندنی نتیجهٔ بررسی‌شده', '') if lang == 'fa-IR' else ('Fallergebnis', 'Schreibgeschützte Ansicht des geprüften Ergebnisses', '') %}
+{% endif %}
 <div class="heading"><div><p class="eyebrow">{{ t.workspace_eyebrow }} / {{ tab }}</p><h1>{{ page[0] }}</h1><p class="sub">{{ page[1] }}</p></div><span class="source {{ state }}" role="status">{{ t.source_connected if state == "connected" else t.source_unavailable }}</span></div>
 {% include '_family_workspace.html' %}
 {% if tab == "cases" and state == "connected" and cases %}
@@ -74,19 +78,32 @@
 <script src="{{ url_for('static', path='/analysis_readiness.js') }}" defer></script>
 <script src="{{ url_for('static', path='/analysis_request.js') }}" defer></script>
 {% endif %}
+{% set result_selected = real_result and selected and request.query_params.get('case_id') == selected.case_id %}
 {% if tab != "family" %}
 <section class="panel tab-panel">
   <div class="panel-heading"><div><p class="eyebrow">{{ t.connection_status }}</p><h2>{{ page[0] }}</h2></div><span class="read-only">{{ t.secure_readonly }}</span></div>
   <div class="tab-body">
     {% if state != "connected" %}
       <div class="notice-inline" role="status"><strong>{{ t.real_unavailable }}</strong><p>{{ t.real_unavailable_body }}</p></div>
-    {% elif selected %}
+    {% elif selected and (not real_result or result_selected) %}
       <div class="scope-mini"><span>{{ t.case }}: <strong>{{ selected.case_id }}</strong></span><span>{{ t.year }}: <strong>{{ selected.tax_year }}</strong></span><span>{{ t.status }}: <strong data-status-code="{{ selected.status }}">{{ t.status_labels[selected.status] }}</strong></span></div>
       <p>{{ t.verified_case_body }}</p>
     {% else %}
       <div class="notice-inline">{{ t.no_case }}</div>
     {% endif %}
+    {% if real_result %}
+      {% if result_selected %}
+      <section id="case-result-projection" data-state="loading" data-case-id="{{ selected.case_id }}" data-tax-year="{{ selected.tax_year }}" data-lang="{{ lang }}">
+        <h3>{{ 'نتیجهٔ بررسی‌شدهٔ پرونده (فقط خواندنی)' if lang == 'fa-IR' else 'Geprüftes Fallergebnis (schreibgeschützt)' }}</h3>
+        <p role="status">{{ 'در حال خواندن نتیجهٔ تأییدشدهٔ این پرونده…' if lang == 'fa-IR' else 'Verifiziertes Ergebnis dieses Falls wird geladen…' }}</p>
+        <div data-projection-content></div>
+      </section>
+      <script type="module" src="{{ url_for('static', path='/result_projection.js') }}"></script>
+      {% endif %}
+      <p>{{ 'محاسبهٔ قطعی مالیات و نتیجهٔ نهایی اینجا ارائه نمی‌شود.' if lang == 'fa-IR' else 'Hier wird keine abschließende Steuerberechnung und kein endgültiges Ergebnis bereitgestellt.' }}</p>
+    {% else %}
     <div class="connection-info"><span>{{ t.related_service }}</span><strong>{{ page[2] }}</strong><small>{{ t.service_unverified }}</small></div>
+    {% endif %}
     {% if kernel_projection %}
     <section class="data-list" aria-label="{{ t.kernel_title }}">
       <div><strong>{{ t.kernel_title }}</strong><small>{{ t.kernel_readonly }}</small></div>

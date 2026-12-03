@@ -407,3 +407,17 @@ Normal analysis skips unchanged successes; known pre-provider failures can recei
 Worker final26focusedPASS; earlier68relatedPASS (overlapping), JSsyntaxchecksPASS. Independent15focusedPASS plus overlapping4final-targetedPASS and cross-dispatcher atomic-idempotency/fault-injection probes. All19 originaltask/manifest/response histories and153originalauditprefixevents unchanged, KillSwitchRUNNING unchanged. Existing real1082CSV/19links/5successfulPDF artifacts were not reprocessed or overwritten. No live server restart or actual analysis was initiated. Owner pre-existing UI differences remain preserved/excluded from commits.
 
 OPEN_ITEMS assessed in the same governed change: old analysis-authentication requirement superseded by explicit limited Owner scope amendment, no general authentication capability created and no activeOIrow closes. Actual Owner operational acceptance pending. Deployment restart must use existing authorized startup procedure; earlier automatic stop/relaunch denial is not bypassed. Exact next action: Owner restart existing launcher, verify generic buttons and fa-IR/de-DE readback without executing analysis; then Owner may initiate actual CASE/NORMAL or exact DOCUMENT/EXPLICIT_RERUN acceptance. CASE/NORMAL intentionally reports unknownlegacy/provideruncertain failure as requiring explicit document action; it does not silently resend it. Approval/Submission remain disabled.
+
+## Phase 4 Result display binding candidate — 2026-12-03
+
+**CANDIDATE / NOT DEPLOYED / NOT OPERATIONALLY ACCEPTED.** Result reads only the existing
+`GET /cases/analysis/verified-results` with `case_id` and `tax_year` for the explicitly selected
+registry case, credentials `same-origin`, cache `no-store`, and no redirects. The server selects
+the latest Owner-authorized, audit-bound `CASE_ANALYSIS_PROJECTION_V1`; navigation `run_id` is
+neither a selector nor provenance. The bilingual UI shows the returned projection run ID and
+only renders `VERIFIED_SUBTOTALS_NOT_FINAL_TAX_ACCEPTANCE`. Empty, unavailable, denied and invalid
+payloads show no alternate data. HTTP 409 cannot be distinguished reliably from an unavailable
+projection and is not interpreted as successful authorization. Existing Analysis document
+rendering and locally hidden recovery/projection sections remain as before. No new calculation,
+runner, provider, approval, endpoint or authority. See `PROJECT_CHECKPOINT.md` and `OPEN_ITEMS.md`
+for the review and operational gates.
