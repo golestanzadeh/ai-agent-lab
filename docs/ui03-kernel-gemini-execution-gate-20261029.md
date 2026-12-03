@@ -421,3 +421,6 @@ projection and is not interpreted as successful authorization. Existing Analysis
 rendering and locally hidden recovery/projection sections remain as before. No new calculation,
 runner, provider, approval, endpoint or authority. See `PROJECT_CHECKPOINT.md` and `OPEN_ITEMS.md`
 for the review and operational gates.
+
+
+2026-12-03 operational update: the above AMI Result display candidate is now RESULT_INTEGRATION_OPERATIONAL_PASS / PARTIAL_RESULT_ONLY at integratedeb6c921, after independent39Python/6browser tests and actual selected CASE-2025-0001/2025 fa-IR/de-DE readback. Correct sourceRun, verified subtotals, conditional amounts, spouse evidence and unresolved questions displayed. Existing per-document Analysis and both Owner hidden sections preserved. No POST or canonical-store change, provider invocation, protected write, tax calculation or final tax/refund acceptance. Existing gates remain. Exact publication/checkpoint evidence is in PROJECT_CHECKPOINT.md and OPEN_ITEMS.md.
