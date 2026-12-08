@@ -1,0 +1,7 @@
+# Supervisor overnight pause — 2026-12-08
+
+Decision: PAUSED_BY_OWNER / RELEASE HOLD. All new operational work suspended until explicit fresh Owner authorization.
+
+AMI reports Codex finished, no retry after stop, scratch removed, candidate 441edcb0d3f579b39a1da3ecc6a911f4bf65fce4 tree aa2984b6c7564136c10290220525061ffeb43628 unchanged. Final complementary synthetic run stopped at first engine call commit_review -> CALCULATE_REVIEWED with PHASE4_NATIVE_UNAVAILABLE; underlying cause unknown. No integrated positive operational pass, deployment or real case execution. ACL closure and prior reviewed code delta remain valid. No reopening WFP or ACL absent directly material new evidence.
+
+AMI reports local pause checkpoint and restart order recorded and read back, with PROJECT_CHECKPOINT and OPEN_ITEMS references. Public sanitized AMI checkpoint commit d43790910e758a7199bc59ff5a5a516fd5971dc6. Supervisor records the reported outcome without independently rerunning tests or inspecting the underlying Codex report. On explicit fresh Owner resume only, begin targeted diagnosis of the recorded native engine failure, reuse existing evidence, no unrelated tests or architecture. Release remains separately gated. No automatic restart.
