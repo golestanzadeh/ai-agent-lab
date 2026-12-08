@@ -1,0 +1,3 @@
+# Owner directive: canonical project documentation (2026-12-08)
+
+GitHub and the established local project repository are the authoritative documentation locations. Temporary exchange directories are disposable transport, never canonical documentation or sole evidence storage. AMI, Codex and Supervisor must persist commands, decisions, reports and necessary evidence in the existing project documentation structure. Direct messages are transport, not canonical records. Supervisor must publish public-safe documentation to GitHub without delay or repeated owner approval. Private evidence remains local. Preserve existing source changes and project gates; no parallel documentation root. This directive applies immediately to all three roles.
