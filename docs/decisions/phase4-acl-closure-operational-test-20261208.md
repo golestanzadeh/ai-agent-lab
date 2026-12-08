@@ -1,0 +1,9 @@
+# Phase 4 ACL closure and final operational test authorization — 2026-12-08
+
+Supervisor decisions: ACL_CORRECTION_ACCEPTED; CODE_DELTA_REVIEWED / FINAL_OPERATIONAL_TEST_AUTHORIZED.
+
+The Owner explicitly approved security/functionally equivalent ACL rollback instead of bit-identical historical metadata. AMI reports all 66 affected objects corrected and verified equivalent, zero remaining target-group Allow ACEs, authorized Owner/SYSTEM/Administrators permissions and inheritance preserved, root and parent unchanged. Historical auto-inherited metadata differences are accepted under the revised criterion. No real case content was opened. Acceptance is based on AMI's report, not independent ACL inspection. Close ACL remediation; no further historical metadata recovery or repetitive tests.
+
+Candidate 441edcb0d3f579b39a1da3ecc6a911f4bf65fce4, tree aa2984b6c7564136c10290220525061ffeb43628: Supervisor previously independently read the production delta and verified tree; AMI reports candidate unchanged. Nine targeted tests were reported by Codex, not independently rerun. No operational pass or release authorization yet.
+
+AMI: execute the single focused final integrated synthetic operational run on the exact candidate using the approved trusted-local profile, normal Windows connectivity, existing Coordinator, Native Review, Result and controlled provider/isolated engine paths. Use synthetic data and mock provider operations only. Reuse prior accepted evidence; no new architecture, WFP or unrelated regression suite. Report exact candidate/runtime identity, actual outcomes, material limitations and rollback instructions. Stop on material failure; no real data, deployment or external filing before separate Supervisor release authorization.
