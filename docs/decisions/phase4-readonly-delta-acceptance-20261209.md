@@ -1,0 +1,5 @@
+# Readonly delta acceptance
+
+READONLY_CODE_DELTA_ACCEPTED / OPERATIONAL_HOLD.
+Independently inspected Windows candidate 33163e5899e1fe83b75b68808be0cfa2cae8c549, parent 441edcb0d3f579b39a1da3ecc6a911f4bf65fce4, tree 799bdcb99286f10644d6d4500091b68f5a84e544, clean status, exact three-file diff and complete transport source. Exact readonly singleton, missing/full/mixed scope rejection before completion/cache/GET, legacy unchanged. Eight synthetic passes executor-reported, not rerun. Missing scope may block actual Google refresh; no live behavior established.
+Owner created independent Personal Desktop project; Audience and Clients screenshots confirm Personal and Desktop, owner reports API enabled, readonly configured and Verification Center exemption. No token issued. Remaining gates: supported permitted enrollment route, actual scope and generation/custody binding, lifecycle, manifest/pins, VerifyOnly and controlled rollout. Do not retry or circumvent prior execution denial. No redundant tests or Codex. Executor to consolidate remaining gates and private staging metadata plan; no credential issuance or operational changes. REAL_CASE_EXECUTION_HOLD.
