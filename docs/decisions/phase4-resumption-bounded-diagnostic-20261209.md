@@ -1,0 +1,7 @@
+# Supervisor decision — 2026-12-09
+
+DASHBOARD_OWNER_CONFIRMED / PHASE4_RESUMED / RELEASE_HOLD.
+Owner confirmation reported directly by executor; dashboard restoration gate closed. Exact cause unconfirmed; no repair attributed.
+
+SINGLE_BOUNDED_SOCKET_DIAGNOSTIC_AUTHORIZED.
+Preserve sealed evidence and exact production candidate. Instrument only the disposable synthetic harness at the existing socket deny branch, before raising the unchanged denial. Capture first event name, sanitized execution phase and allowlisted module/function identifiers only; no arguments, payloads, addresses, credentials or sensitive paths. One invocation of the smallest reproducible unresolved tail segment using synthetic inputs and disposable copies; verify sealed inputs before use. Preserve existing deny policy, stop at first denial or material failure, no retry. No repetition of accepted native, review, coordinator or persistence checks. No real data, credentials, external network, active dashboard changes, production changes, deployment or release. If the segment cannot be isolated without repeating accepted work or weakening controls, report blocked instead of executing. Report exact harness delta, event attribution or UNKNOWN, counters, outcome, cleanup and evidence hashes. A new observation cannot prove historical event identity. Record canonical local documentation. Further action requires supervisory review.
