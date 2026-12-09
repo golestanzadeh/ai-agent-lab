@@ -1,0 +1,6 @@
+# Supervisor decision — 2026-12-09
+
+SYNTHETIC_IMPORT_DENIAL_LOCALIZED / DIAGNOSTIC_EVIDENCE_ACCEPTED / RELEASE_HOLD.
+Executor-reported bounded diagnostic identifies a new denied socket.bind during HOST_FIXTURE_IMPORT in urllib3.util.connection._has_ipv6. The deny occurred before the OS operation; historical event attribution remains UNKNOWN. No successful outbound connection or product defect established. Sealed evidence reportedly preserved; acceptance is based on executor report, not independent artifact readback.
+
+Close repeated diagnosis. Request a minimal static completion plan for only outstanding mock-provider finalization, respecting the owner-approved trusted-host versus isolated-engine distinction. Prefer fixture-only separation of import-time capability detection from the measured operation, without granting sockets, suppressing deny events, modifying product code or repeating accepted stages. Any substitution must be explicit and must not invalidate provider-path evidence. If impossible, report the exact residual evidence gap and proportional closure options. No new execution authorized by this decision. No deployment, real case or release. Record canonical local documentation.
