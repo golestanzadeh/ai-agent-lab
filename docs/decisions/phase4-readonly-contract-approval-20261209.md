@@ -1,0 +1,5 @@
+# Protected Drive read-only contract decision
+
+READONLY_SCOPE_CONTRACT_APPROVED / OWNER_AUTHORIZATION_PENDING.
+Accept executor's minimal proposed delta against 441edcb: protected canonical DRIVE_SCOPE becomes drive.readonly; retain exact singleton checks, GET-only data path, legacy scope and credentials, generation journal and manifest schema. Omitted refresh scope acceptable only with independently verified initial actual singleton scope and generation binding; otherwise fail closed. No relabeling old grant. Focused synthetic tests proposed by executor accepted in principle. Code findings are executor-reported, not independently reread in this review.
+Personal mode onboarding and Desktop agentic configuration observed in owner screenshots; Continue not pressed as reported. Independent project/client creation may proceed only after explicit owner authorization, separately from implementation approval. No OAuth initiation, workaround of prior denial, generation, manifest, provider calls, rollout or real case. Implementation remains pending owner authorization and independent exact candidate review. Record locally. REAL_CASE_EXECUTION_HOLD.
