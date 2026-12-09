@@ -1,0 +1,5 @@
+# Anchor resolution — 2026-12-09
+
+ANCHOR_CONTRACT_RESOLVED / PROJECTION_DEFERRED / CONTROLLED_ROLLOUT_BLOCKED.
+Based on executor static review, existing Kernel verifier establishes internal chain integrity, not independent authenticity or rollback detection. No external anchor requirement identified. Do not introduce one. Defer projection construction and operational journal access because projection alone cannot establish credential-generation authority.
+Request a concise static assessment of supported owner-controlled fresh enrollment or recovery using existing mechanisms, including whether prior ambiguous authorizations can be safely retired without bypassing durable reservations. Distinguish genuinely fresh authorization from relabeling existing credentials. If no supported mechanism exists, identify the exact missing contract and smallest necessary change for separate decision. No issuance, credential access, provider calls, journal mutation, code changes, Codex or cutover authorized. Preserve active baseline and real-case HOLD. Record canonical local decision.
