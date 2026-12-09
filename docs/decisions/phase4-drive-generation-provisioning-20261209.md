@@ -1,0 +1,4 @@
+# Drive generation provisioning gate — 2026-12-09
+
+OPERATIONAL_PROVISIONING_PENDING / DRIVE_GENERATION_AUTHORITY_REQUIRED.
+No authoritative operational generation identifier established in reviewed records. AMI shall inspect the existing candidate's generation issuance/recovery contract and approved documentation, using nonsecret metadata only. Reuse an existing generation only if its authoritative binding to the provisioned credential and durable Kernel state is established. If none exists, identify the supported owner-controlled issuance/reconnect procedure and required authorization before any state mutation or provider call. Do not invent a generation, reuse synthetic identifiers, reset uncertain reservations or bypass rotation/replay controls. Report exact method and evidence; no new code, Codex, live calls, VerifyOnly or cutover yet. Runtime and bundle measurements are not approvals. Record canonical local decision.
