@@ -1,0 +1,6 @@
+# Supervisor decision — 2026-12-09
+
+STATIC_COMPLETION_PLAN_ACCEPTED / SYNTHETIC_EVIDENCE_SUFFICIENT_WITH_LIMITATION / RELEASE_HOLD.
+Accept the executor's static fixture separation plan as technically reasonable, but do not execute it. Close further synthetic testing proportionally under the owner-approved trusted-host architecture. Accepted segmented evidence includes native isolated execution, coordinator/review, result persistence and mock-provider invocation observations. Integrated provider finalization with zero denials remains unverified; historical denial attribution remains UNKNOWN. Do not label FULL_SYNTHETIC_PASS or infer live provider success. Acceptance relies on prior reviewed evidence and executor reports, not independent readback of every artifact.
+
+FINAL_RELEASE_REVIEW_DOSSIER_AUTHORIZED. Executor shall consolidate existing evidence for exact candidate 441edcb0d3f579b39a1da3ecc6a911f4bf65fce4, verify identity and unchanged controls, list residual gaps and disabled/regressed dashboard functions, and provide minimal controlled deployment and rollback plan for existing case. No new tests, product changes, deployment, real case execution or external release authorized. Record canonical local documentation and submit for supervisory release decision. Preserve historical HOLD and DELTA_PASS and owner final acceptance requirements.
